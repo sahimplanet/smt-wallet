@@ -1,0 +1,17 @@
+[functions.username-login]
+verify_jwt = false
+
+[functions.request-password-reset-otp]
+verify_jwt = false
+
+[functions.complete-password-reset]
+verify_jwt = false
+
+[functions.recover-username]
+verify_jwt = false
+
+[functions.create-support-request]
+verify_jwt = false
+
+[functions.submit-loan-request]
+verify_jwt = false

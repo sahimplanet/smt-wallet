@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f7f3">
+    <meta name="description" content="A friendly way to see your money, built around you.">
+    <title>SMT Wallet — Banking, made human</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="styles.css">
+    <script src="config.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="notice-bar"><span class="notice-dot"></span> A better kind of banking starts with you.</div>
+    <header class="site-header">
+      <a class="brand" href="#" data-view="home" aria-label="SMT Wallet home">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>SMT Wallet</span>
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="#why-morrow">About</a>
+        <a href="#features">What you get</a>
+        <a href="#help">Help</a>
+      </nav>
+      <div class="header-actions">
+        <button class="button button-quiet" data-view="login">Log in</button>
+        <button class="button button-dark" data-view="login">Get started <span aria-hidden="true">↗</span></button>
+      </div>
+      <button class="mobile-login" data-view="login">Log in <span aria-hidden="true">↗</span></button>
+    </header>
+
+    <main>
+      <section id="home-view" class="view">
+        <section class="hero" id="why-morrow">
+          <div class="hero-copy">
+            <div class="eyebrow"><span class="eyebrow-star">✳</span> YOUR MONEY, YOUR MOMENT</div>
+            <h1>A little more<br>room to <span class="serif-word">bloom.</span></h1>
+            <p class="hero-description">Banking that meets you where you are — and helps you get where you’re going. Simple tools, thoughtful support, and a fresh start whenever you need one.</p>
+            <div class="hero-actions">
+              <button class="button button-dark button-large" data-view="login">Find your flow <span aria-hidden="true">↗</span></button>
+              <a class="text-link" href="#features">Take a look <span aria-hidden="true">↓</span></a>
+            </div>
+            <div class="member-note"><span class="avatar-stack"><i>J</i><i>A</i><i>M</i></span><span><strong>Good things grow together.</strong><br>Made for everyday life.</span></div>
+          </div>
+          <div class="hero-art" aria-label="Illustration of a green debit card and plant">
+            <div class="sun-disc"></div>
+            <div class="plant plant-one"><i></i><i></i><i></i><i></i><b></b></div>
+            <div class="plant plant-two"><i></i><i></i><i></i><b></b></div>
+            <div class="hero-card">
+              <div class="card-top"><span class="card-logo"><span class="brand-mark">S</span> SMT Wallet</span><span class="contactless">)))</span></div>
+              <div class="chip"><i></i><i></i><i></i><i></i></div>
+              <div class="card-bottom"><span>YOUR EVERYDAY<br><strong>GROWTH CARD</strong></span><span class="card-type">debit</span></div>
+            </div>
+            <div class="art-caption"><span class="caption-line"></span> A fresh perspective on your finances</div>
+            <span class="art-sparkle sparkle-one">✳</span><span class="art-sparkle sparkle-two">✳</span>
+          </div>
+          <div class="hero-foot"><span>BUILT FOR REAL LIFE</span><span>✳</span><span>HERE FOR EVERY CHAPTER</span><span>✳</span><span>MADE TO MOVE WITH YOU</span></div>
+        </section>
+
+        <section class="feature-section" id="features">
+          <div class="section-heading">
+            <div class="eyebrow">MONEY, MEET MOMENTUM</div>
+            <h2>Small steps. <span class="serif-word">Big feeling.</span></h2>
+            <p>Your finances should feel less like a chore and more like a part of your life.</p>
+          </div>
+          <div class="feature-grid">
+            <article class="feature-card feature-lilac"><span class="feature-icon">◒</span><span class="feature-number">01 / SEE CLEARLY</span><h3>Your money,<br>in full color.</h3><p>Know what’s coming in and going out, without the guesswork.</p><span class="feature-decoration">◉</span></article>
+            <article class="feature-card feature-peach"><span class="feature-icon">↗</span><span class="feature-number">02 / GROW STEADILY</span><h3>Progress at<br>your own pace.</h3><p>Set a goal, build a habit, and celebrate the little wins.</p><span class="feature-decoration">✳</span></article>
+            <article class="feature-card feature-green"><span class="feature-icon">♡</span><span class="feature-number">03 / GET REAL HELP</span><h3>People, not<br>phone trees.</h3><p>When you need a hand, a real support person is here for you.</p><span class="feature-decoration">⌁</span></article>
+          </div>
+        </section>
+
+        <section class="help-strip" id="help">
+          <div><span class="eyebrow">A HUMAN ON THE OTHER END</span><h2>Life happens.<br><span class="serif-word">We’re here.</span></h2></div>
+          <p>Questions, a change of plans, or just need a little guidance? Connect with our support team when it matters.</p>
+          <button class="button button-dark" data-view="login">Let’s talk <span aria-hidden="true">↗</span></button>
+        </section>
+      </section>
+
+      <section id="login-view" class="view auth-view hidden" aria-labelledby="auth-title">
+        <button class="back-link" data-view="home"><span aria-hidden="true">←</span> Back to SMT Wallet</button>
+        <div class="auth-card">
+          <a class="brand auth-brand" href="#" data-view="home"><span class="brand-mark">S</span><span>SMT Wallet</span></a>
+          <div id="login-panel">
+            <span class="eyebrow">GOOD TO SEE YOU</span>
+            <h1 id="auth-title">Welcome <span class="serif-word">back.</span></h1>
+            <p class="auth-intro">Pick up right where you left off.</p>
+            <form id="login-form" class="form-stack">
+              <label for="username">Username</label>
+              <input id="username" name="username" autocomplete="username" placeholder="Your username" required>
+              <div class="label-row"><label for="password">Password</label><button class="inline-link" type="button" data-panel="password-panel">Forgot password?</button></div>
+              <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Your password" required>
+              <button class="button button-dark button-full" type="submit">Log in <span aria-hidden="true">↗</span></button>
+            </form>
+            <button class="inline-link username-link" type="button" data-panel="username-panel">Forgot your username?</button>
+            <p class="demo-note"><span>ⓘ</span> Sign-in is handled by Supabase. Dashboard balances and transactions are sample values only.</p>
+          </div>
+
+          <div id="password-panel" class="hidden">
+            <span class="eyebrow">A QUICK RESET</span>
+            <h1>Forgot <span class="serif-word">password?</span></h1>
+            <p class="auth-intro">We’ll send a one-time code to the verified phone number on your account.</p>
+            <form id="phone-form" class="form-stack">
+              <label for="phone">Registered phone number</label>
+              <input id="phone" name="phone" type="tel" autocomplete="tel" pattern="^\+[1-9]\d{7,14}$" placeholder="+15551234567" required>
+              <button class="button button-dark button-full" type="submit">Continue <span aria-hidden="true">↗</span></button>
+            </form>
+            <div id="otp-step" class="hidden">
+              <div class="demo-note otp-note"><span>ⓘ</span> Enter the six-digit SMS code and choose a new password. Your password must be at least 12 characters.</div>
+              <form id="otp-form" class="form-stack">
+                <label for="otp">Six-digit code</label>
+                <input id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="••••••" required>
+                <label for="new-password">New password</label>
+                <input id="new-password" name="new-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" placeholder="At least 12 characters" required>
+                <button class="button button-dark button-full" type="submit">Verify & reset password <span aria-hidden="true">↗</span></button>
+              </form>
+            </div>
+            <button class="inline-link panel-back" type="button" data-panel="login-panel">← Back to log in</button>
+          </div>
+
+          <div id="username-panel" class="hidden">
+            <span class="eyebrow">WE’LL HELP YOU FIND IT</span>
+            <h1>Forgot your <span class="serif-word">username?</span></h1>
+            <p class="auth-intro">We’ll check your details and queue a secure account-recovery review.</p>
+            <div class="demo-note privacy-note"><span>ⓘ</span> These details are sent to this Supabase project for matching. Use only a reviewed, trusted deployment and follow your privacy and identity-verification procedures.</div>
+            <form id="username-form" class="form-stack">
+              <label for="account-id">Government ID number</label>
+              <input id="account-id" name="account-id" autocomplete="off" placeholder="Enter your ID number" required>
+              <label for="account-number">Account number</label>
+              <input id="account-number" name="account-number" inputmode="numeric" autocomplete="off" placeholder="Enter your account number" required>
+              <label for="recovery-phone">Registered phone number</label>
+              <input id="recovery-phone" name="recovery-phone" type="tel" autocomplete="off" placeholder="+15551234567" required>
+              <label for="full-name">Full legal name</label>
+              <input id="full-name" name="full-name" autocomplete="off" placeholder="First and last name" required>
+              <label for="dob">Date of birth</label>
+              <input id="dob" name="dob" type="date" autocomplete="off" required>
+              <button class="button button-dark button-full" type="submit">Submit for review <span aria-hidden="true">↗</span></button>
+            </form>
+            <div id="username-result" class="result-note hidden" role="status"></div>
+            <button class="inline-link panel-back" type="button" data-panel="login-panel">← Back to log in</button>
+          </div>
+          <div id="auth-message" class="status-message hidden" role="status"></div>
+        </div>
+        <p class="auth-disclaimer">Use only an authorized account. Your login and recovery details are sent to the configured Supabase project.</p>
+      </section>
+
+      <section id="dashboard-view" class="view dashboard-view hidden" aria-labelledby="dashboard-title">
+        <header class="dashboard-top">
+          <a class="brand" href="#" data-view="home"><span class="brand-mark">S</span><span>SMT Wallet</span></a>
+          <div class="dashboard-top-right"><span class="demo-pill"><i></i> DEMO VALUES</span><button class="inline-link" data-action="logout">Log out</button><button class="avatar-button" aria-label="Open profile">A</button></div>
+        </header>
+        <div class="dashboard-layout">
+          <aside class="side-nav" aria-label="Account navigation">
+            <span class="side-label">YOUR SPACE</span>
+            <a class="side-link active" href="#overview"><span>◫</span> Overview</a>
+            <a class="side-link" href="#transactions"><span>↕</span> Transactions</a>
+            <a class="side-link" href="#your-goals"><span>◎</span> Your goals</a>
+            <a class="side-link" href="#account-care"><span>♡</span> Account care</a>
+            <div class="sidebar-bottom"><span class="sidebar-avatar">A</span><span><strong>Alex Morgan</strong><small>Everyday member</small></span><button class="inline-link" data-action="logout" aria-label="Log out">↗</button></div>
+          </aside>
+          <div class="dashboard-main">
+            <div class="welcome-row">
+              <div><span class="eyebrow">A QUICK LOOK AT YOUR ACCOUNT</span><h1 id="dashboard-title">Welcome, <span class="serif-word" id="member-first-name">Member.</span></h1><p>Profile details are from Supabase. Balances and activity are sample values.</p></div>
+              <button class="button button-outline" data-view="home">← Back to site</button>
+            </div>
+            <div class="dashboard-grid" id="overview">
+              <section class="balance-card">
+                <div class="balance-top"><span>SAMPLE BALANCE</span><span class="balance-period">◉ &nbsp; Demo data</span></div>
+                <p class="balance-amount">$6,240<span>.50</span></p>
+                <div class="balance-bottom"><span><i class="trend-dot">↗</i> Looking good this month</span><span>•• 4821</span></div>
+                <span class="balance-decoration">✳</span>
+              </section>
+              <section class="debt-card">
+                <div class="summary-label"><span class="summary-icon debt-icon">↘</span><span>OUTSTANDING DEBT</span><span class="more-dot">···</span></div>
+                <p class="debt-amount">$0<span>.00</span></p>
+                <p class="summary-caption">You’re all clear. Nice work.</p>
+                <div class="mini-progress"><span></span></div><div class="progress-label"><span>Current balance</span><strong>$0.00</strong></div>
+              </section>
+              <section class="membership-card">
+                <div class="summary-label"><span class="summary-icon member-icon">✳</span><span>YOUR MEMBERSHIP</span></div>
+                <h3>Growing together.</h3>
+                <p>Member since <strong>May 2023</strong></p>
+                <div class="membership-bottom"><span class="member-status"><i></i> Active member</span><span>2+ years</span></div>
+              </section>
+              <section class="transactions-card" id="transactions">
+                <div class="card-heading"><div><span class="eyebrow">THE LITTLE THINGS ADD UP</span><h2>Recent activity</h2></div><button class="inline-link" data-action="show-transactions">See all <span aria-hidden="true">↗</span></button></div>
+                <div class="transaction-list">
+                  <article class="transaction"><span class="merchant-icon merchant-coffee">☕</span><span class="transaction-name"><strong>Sunday Coffee</strong><small>Today · Food & drink</small></span><span class="transaction-amount">−$8.50</span></article>
+                  <article class="transaction"><span class="merchant-icon merchant-market">✿</span><span class="transaction-name"><strong>Market & Main</strong><small>Yesterday · Groceries</small></span><span class="transaction-amount">−$42.18</span></article>
+                  <article class="transaction"><span class="merchant-icon merchant-income">↙</span><span class="transaction-name"><strong>Monthly pay</strong><small>Jan 28 · Income</small></span><span class="transaction-amount income-amount">+$2,450.00</span></article>
+                </div>
+              </section>
+              <section class="next-step-card" id="your-goals">
+                <div class="next-step-art"><span>✳</span><span>✦</span><span>◔</span></div>
+                <span class="eyebrow">A NEXT STEP, IF YOU’RE READY</span>
+                <h2>More room to grow?</h2>
+                <p>Members with 6+ months with us can explore a personal loan request.</p>
+                <button class="button button-dark button-full" id="loan-button">Request a loan review <span aria-hidden="true">↗</span></button>
+                <small class="fine-print">Subject to eligibility and review. No loan is approved automatically.</small>
+              </section>
+              <section class="care-card" id="account-care">
+                <div class="care-card-top"><span class="summary-icon care-icon">♡</span><span class="eyebrow">HERE WHEN YOU NEED US</span></div>
+                <h2>Need a hand?</h2>
+                <p>Ask our support team to call you about account help or closure.</p>
+                <button class="button button-outline button-full" id="support-button">Request a support call <span aria-hidden="true">↗</span></button>
+                <div id="support-result" class="support-result hidden" role="status"></div>
+                <a class="text-link small-text" href="#account-care" data-action="account-delete">Request account deletion <span aria-hidden="true">→</span></a>
+              </section>
+            </div>
+            <footer class="dashboard-footer"><span>SMT Wallet · A banking prototype</span><span>For demonstration only. Not a real financial service.</span></footer>
+          </div>
+        </div>
+      </section>
+    </main>
+    <div id="loan-dialog" class="dialog-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="loan-dialog-title">
+      <form id="loan-form" class="dialog-card">
+        <button id="close-loan-dialog" class="dialog-close" type="button" aria-label="Close">×</button>
+        <span class="eyebrow">A REQUEST, NOT A PROMISE</span>
+        <h2 id="loan-dialog-title">Explore a loan.</h2>
+        <p>Requests are reviewed by a person. Submitting does not guarantee approval.</p>
+        <label for="loan-amount">Requested amount (USD)</label>
+        <input id="loan-amount" name="loan-amount" type="number" min="1" max="1000000" step="0.01" required>
+        <label for="loan-purpose">What would you use it for?</label>
+        <textarea id="loan-purpose" name="loan-purpose" minlength="5" maxlength="500" required></textarea>
+        <div id="loan-result" class="form-result hidden" role="status"></div>
+        <button class="button button-dark button-full" type="submit">Submit for review <span aria-hidden="true">↗</span></button>
+        <small class="fine-print">Prototype. This does not constitute a credit offer or approval.</small>
+      </form>
+    </div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </body>
+</html>

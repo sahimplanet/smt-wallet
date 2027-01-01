@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#f7f8fa">
-    <meta name="description" content="A mobile-first SMT Wallet account-opening prototype.">
+    <meta name="description" content="A mobile-first SMT Wallet account-opening application.">
     <title>SMT Wallet</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="styles.css">
@@ -66,7 +66,7 @@
       <details>
         <summary>Frequently asked questions</summary>
         <p><strong>What do I need to open an account?</strong><br>Your national ID, KRA PIN, the phone number registered with your ID, an email address and a camera.</p>
-        <p><strong>How long does signing up take?</strong><br>There are six short steps in this prototype.</p>
+        <p><strong>How long does signing up take?</strong><br>There are six short steps to apply.</p>
       </details>
       <details>
         <summary>Careers</summary>
@@ -92,7 +92,7 @@
         <section class="step">
           <span class="overline">STEP 1 · YOUR DETAILS</span>
           <h2>Let’s get to know you.</h2>
-          <p>Use made-up information for this walkthrough. Don’t enter real ID or tax details.</p>
+          <p>Enter your details exactly as they appear on your national ID.</p>
           <label for="full-name">Full name, as on your ID<input id="full-name" autocomplete="off"></label>
           <label for="kra-pin">KRA PIN<input id="kra-pin" maxlength="11" autocomplete="off" placeholder="A123456789B"></label>
           <label for="id-number">ID number<input id="id-number" inputmode="numeric" maxlength="9" autocomplete="off"></label>
@@ -128,27 +128,28 @@
           <h2>Verify your email.</h2>
           <label for="email-address">Email address<input id="email-address" type="email" autocomplete="off"></label>
           <button type="button" id="send-email-code" class="quiet send-code">Send code</button>
-          <label for="email-code">Six-digit code<input id="email-code" inputmode="numeric" maxlength="6" autocomplete="off" disabled></label>
-          <small class="help-text">After selecting “Send code,” enter <strong>123456</strong>.</small>
+          <label for="email-code">Six-digit code<input id="email-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" disabled></label>
+          <small class="help-text">Enter the six-digit verification code sent to your email.</small>
+          <p class="form-status" id="email-status" role="status" aria-live="polite"></p>
         </section>
 
         <section class="step" hidden>
           <span class="overline">STEP 5 · FACE CHECK</span>
           <h2>One last look.</h2>
-          <p>Camera access is optional and used only to create a temporary local preview. Nothing is uploaded.</p>
+          <p>Take a clear selfie or choose an image to complete verification.</p>
           <video id="camera" autoplay muted playsinline hidden></video>
           <img id="selfie-preview" class="image-preview" alt="Local selfie preview" hidden>
           <div class="camera-actions">
             <button type="button" id="start-camera">Start camera</button>
             <button type="button" id="take-photo" hidden>Take photo</button>
           </div>
-          <label id="selfie-fallback" for="selfie-file" hidden>Choose a sample selfie<input type="file" id="selfie-file" accept="image/*" capture="user"></label>
+          <label id="selfie-fallback" for="selfie-file" hidden>Choose a selfie photo<input type="file" id="selfie-file" accept="image/*" capture="user"></label>
         </section>
 
         <section class="step" hidden>
           <span class="overline">STEP 6 · REVIEW</span>
           <h2>Take a final look.</h2>
-          <p>This review stays in this browser tab. It will not submit an application.</p>
+          <p>Review your details before completing your application.</p>
           <div id="application-summary" class="summary"></div>
           <button type="button" class="quiet captcha-button" id="verify-captcha">Verify check</button>
           <small class="help-text">Complete this verification step before finishing.</small>

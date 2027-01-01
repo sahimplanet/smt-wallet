@@ -429,7 +429,7 @@ function renderUploads(folder, files) {
   if (!files.length) {
     const empty = document.createElement("p");
     empty.className = "empty-state";
-    empty.textContent = "No files uploaded to Google Drive yet. Complete the 6-step walkthrough to upload ID photos and a selfie.";
+    empty.textContent = "No files uploaded to Google Drive yet. Complete the 6-step application to upload ID photos and a selfie.";
     container.append(empty);
     return;
   }

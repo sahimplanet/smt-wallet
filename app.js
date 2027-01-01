@@ -8,12 +8,73 @@ const errorMessage = $("form-error");
 let currentStep = 0;
 let humanCheckPassed = false;
 let emailCodeSent = false;
+let emailVerifiedAddress = "";
+let emailCooldownTimer = null;
 let smsCodeSent = false;
 let smsChallengeToken = "";
 let smsVerifiedPhone = "";
+let smsCooldownTimer = null;
 let facePreviewUrl = "";
 let cameraStream;
 const previewUrls = new Map();
+
+function stopSmsCooldown(resetLabel = true) {
+  if (smsCooldownTimer) {
+    window.clearInterval(smsCooldownTimer);
+    smsCooldownTimer = null;
+  }
+  const btn = $("send-sms-code");
+  if (btn && resetLabel) {
+    btn.disabled = false;
+    btn.textContent = smsCodeSent ? "Resend code" : "Send code";
+  }
+}
+
+function startSmsCooldown(seconds = 30) {
+  stopSmsCooldown(false);
+  const btn = $("send-sms-code");
+  if (!btn) return;
+  let remaining = seconds;
+  btn.disabled = true;
+  btn.textContent = `Resend code in ${remaining}s`;
+  smsCooldownTimer = window.setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      stopSmsCooldown(true);
+      return;
+    }
+    btn.textContent = `Resend code in ${remaining}s`;
+  }, 1000);
+}
+
+function stopEmailCooldown(resetLabel = true) {
+  if (emailCooldownTimer) {
+    window.clearInterval(emailCooldownTimer);
+    emailCooldownTimer = null;
+  }
+  const btn = $("send-email-code");
+  if (btn && resetLabel) {
+    btn.disabled = false;
+    btn.textContent = emailCodeSent ? "Resend code" : "Send code";
+  }
+}
+
+function startEmailCooldown(seconds = 30) {
+  stopEmailCooldown(false);
+  const btn = $("send-email-code");
+  if (!btn) return;
+  let remaining = seconds;
+  btn.disabled = true;
+  btn.textContent = `Resend code in ${remaining}s`;
+  emailCooldownTimer = window.setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      stopEmailCooldown(true);
+      return;
+    }
+    btn.textContent = `Resend code in ${remaining}s`;
+  }, 1000);
+}
 
 function showStep() {
   steps.forEach((step, index) => {
@@ -91,9 +152,12 @@ function clearApplication() {
   facePreviewUrl = "";
   humanCheckPassed = false;
   emailCodeSent = false;
+  emailVerifiedAddress = "";
   smsCodeSent = false;
   smsChallengeToken = "";
   smsVerifiedPhone = "";
+  stopSmsCooldown(false);
+  stopEmailCooldown(false);
   currentStep = 0;
   form.reset();
 
@@ -106,7 +170,9 @@ function clearApplication() {
   $("send-sms-code").textContent = "Send code";
   if ($("sms-status")) $("sms-status").textContent = "";
   $("email-code").disabled = true;
+  $("send-email-code").disabled = false;
   $("send-email-code").textContent = "Send code";
+  if ($("email-status")) $("email-status").textContent = "";
   $("verify-captcha").disabled = false;
   $("verify-captcha").textContent = "Verify check";
   $("start-camera").textContent = "Start camera";
@@ -125,29 +191,29 @@ function validateStep() {
     const kra = value("kra-pin").toUpperCase();
     const phone = value("phone-number").replace(/\s/g, "");
     if (value("full-name").split(/\s+/).filter(Boolean).length < 2) {
-      return "Enter a fictional first and last name.";
+      return "Enter your first and last name.";
     }
     if (kra.startsWith("P")) {
       return "A PIN starting with P is treated as a business PIN. Please use an individual PIN.";
     }
     if (!/^[A-Z]\d{9}[A-Z]$/.test(kra)) {
-      return "Enter a sample KRA PIN in the format A123456789B.";
+      return "Enter a valid KRA PIN in the format A123456789B.";
     }
     if (!/^\d{6,9}$/.test(value("id-number"))) {
-      return "Enter a sample ID number with 6 to 9 digits.";
+      return "Enter a valid ID number with 6 to 9 digits.";
     }
     if (!/^\d{1,15}$/.test(value("certificate-number"))) {
-      return "Enter a sample certificate number using digits only.";
+      return "Enter a valid certificate number using digits only.";
     }
     if (!/^0[17]\d{8}$/.test(phone)) {
-      return "Enter a sample 10-digit phone number starting with 07 or 01.";
+      return "Enter a valid 10-digit phone number starting with 07 or 01.";
     }
     if (!value("gender") || !value("home-location")) {
-      return "Choose a gender and enter a sample home location.";
+      return "Choose a gender and enter your home location.";
     }
   }
   if (currentStep === 1 && (!previewUrls.has("front-preview") || !previewUrls.has("back-preview"))) {
-    return "Add local sample images of both sides of an ID to continue.";
+    return "Add photos of both sides of your ID to continue.";
   }
   if (currentStep === 2) {
     const currentPhone = value("phone-number").replace(/\s/g, "");
@@ -159,11 +225,21 @@ function validateStep() {
       return "Enter the six-digit verification code sent to your phone.";
     }
   }
-  if (currentStep === 3 && (!emailCodeSent || !/^\S+@\S+\.\S+$/.test(value("email-address")) || value("email-code") !== "123456")) {
-    return "Enter an email address, select “Send code,” then enter 123456.";
+  if (currentStep === 3) {
+    const currentEmail = value("email-address").toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(currentEmail)) {
+      return "Enter a valid email address.";
+    }
+    if (emailVerifiedAddress === currentEmail) return "";
+    if (!emailCodeSent) {
+      return "Select “Send code” to receive an email verification code.";
+    }
+    if (!/^\d{6}$/.test(value("email-code"))) {
+      return "Enter the six-digit verification code sent to your email.";
+    }
   }
   if (currentStep === 4 && !facePreviewUrl) {
-    return "Take a local sample selfie or choose a sample image to continue.";
+    return "Take a selfie or choose a photo to continue.";
   }
   if (currentStep === 5 && !humanCheckPassed) {
     return "Complete the verification check before continuing.";
@@ -249,6 +325,37 @@ $("next").addEventListener("click", async () => {
         if ($("sms-status")) $("sms-status").textContent = "Phone number verified.";
       } catch {
         showError("Could not reach the verification service. Please try again.");
+        return;
+      } finally {
+        $("next").disabled = false;
+      }
+    }
+  }
+
+  if (currentStep === 3) {
+    const email = value("email-address").toLowerCase();
+    if (emailVerifiedAddress !== email) {
+      errorMessage.textContent = "";
+      $("next").disabled = true;
+      try {
+        const res = await fetch("/api/email/verify-otp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email,
+            code: value("email-code")
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.verified) {
+          showError(typeof data.error === "string" ? data.error : "Could not verify the email code.");
+          return;
+        }
+        emailVerifiedAddress = email;
+        stopEmailCooldown(true);
+        if ($("email-status")) $("email-status").textContent = "Email address verified.";
+      } catch {
+        showError("Could not reach the email verification service. Please try again.");
         return;
       } finally {
         $("next").disabled = false;
@@ -574,6 +681,7 @@ $("phone-number").addEventListener("input", () => {
   smsCodeSent = false;
   smsChallengeToken = "";
   smsVerifiedPhone = "";
+  stopSmsCooldown(false);
   $("sms-code").value = "";
   $("sms-code").disabled = true;
   $("send-sms-code").disabled = false;
@@ -582,6 +690,7 @@ $("phone-number").addEventListener("input", () => {
 });
 
 $("send-sms-code").addEventListener("click", async () => {
+  if (smsCooldownTimer) return;
   const phone = value("phone-number").replace(/\s/g, "");
   if (!/^0[17]\d{8}$/.test(phone) && !/^\+?254[17]\d{8}$/.test(phone)) {
     showError("Enter a valid phone number in Step 1 first (e.g. 0712345678).");
@@ -591,6 +700,7 @@ $("send-sms-code").addEventListener("click", async () => {
   $("send-sms-code").disabled = true;
   $("send-sms-code").textContent = "Sending…";
   if ($("sms-status")) $("sms-status").textContent = "";
+  let sentOk = false;
   try {
     const res = await fetch("/api/sms/send-otp", {
       method: "POST",
@@ -599,45 +709,76 @@ $("send-sms-code").addEventListener("click", async () => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.challengeToken) {
-      $("send-sms-code").textContent = "Send code";
+      $("send-sms-code").textContent = smsCodeSent ? "Resend code" : "Send code";
       showError(typeof data.error === "string" ? data.error : "Could not send the SMS code.");
       return;
     }
+    sentOk = true;
     smsCodeSent = true;
     smsChallengeToken = data.challengeToken;
     smsVerifiedPhone = "";
     $("sms-code").disabled = false;
     $("sms-code").value = "";
-    $("send-sms-code").textContent = "Resend code";
     if ($("sms-status")) $("sms-status").textContent = data.message || "Verification code sent by SMS.";
+    startSmsCooldown(30);
     $("sms-code").focus();
   } catch {
-    $("send-sms-code").textContent = "Send code";
+    $("send-sms-code").textContent = smsCodeSent ? "Resend code" : "Send code";
     showError("Could not reach the SMS service. Please try again.");
   } finally {
-    $("send-sms-code").disabled = false;
+    if (!sentOk) $("send-sms-code").disabled = false;
   }
 });
 
 $("email-address").addEventListener("input", () => {
   emailCodeSent = false;
+  emailVerifiedAddress = "";
+  stopEmailCooldown(false);
   $("email-code").value = "";
   $("email-code").disabled = true;
+  $("send-email-code").disabled = false;
   $("send-email-code").textContent = "Send code";
+  if ($("email-status")) $("email-status").textContent = "";
 });
 
-$("send-email-code").addEventListener("click", () => {
-  if (!/^\S+@\S+\.\S+$/.test(value("email-address"))) {
-    showError("Enter an email address first.");
+$("send-email-code").addEventListener("click", async () => {
+  if (emailCooldownTimer) return;
+  const email = value("email-address").toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) {
+    showError("Enter a valid email address first.");
     return;
   }
   errorMessage.textContent = "";
-  waitBriefly(() => {
+  $("send-email-code").disabled = true;
+  $("send-email-code").textContent = "Sending…";
+  if ($("email-status")) $("email-status").textContent = "";
+  let sentOk = false;
+  try {
+    const res = await fetch("/api/email/send-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      $("send-email-code").textContent = emailCodeSent ? "Resend code" : "Send code";
+      showError(typeof data.error === "string" ? data.error : "Could not send the email verification code.");
+      return;
+    }
+    sentOk = true;
     emailCodeSent = true;
+    emailVerifiedAddress = "";
     $("email-code").disabled = false;
-    $("send-email-code").textContent = "Code ready";
+    $("email-code").value = "";
+    if ($("email-status")) $("email-status").textContent = data.message || "Verification code sent to your email.";
+    startEmailCooldown(30);
     $("email-code").focus();
-  }, 300);
+  } catch {
+    $("send-email-code").textContent = emailCodeSent ? "Resend code" : "Send code";
+    showError("Could not reach the email verification service. Please try again.");
+  } finally {
+    if (!sentOk) $("send-email-code").disabled = false;
+  }
 });
 
 $("verify-captcha").addEventListener("click", () => {
@@ -651,7 +792,7 @@ $("verify-captcha").addEventListener("click", () => {
 
 $("start-camera").addEventListener("click", async () => {
   if (!navigator.mediaDevices?.getUserMedia) {
-    showError("Camera access is not available here. Choose a sample selfie image instead.");
+    showError("Camera access is not available here. Choose a selfie photo instead.");
     $("selfie-fallback").hidden = false;
     return;
   }
@@ -667,7 +808,7 @@ $("start-camera").addEventListener("click", async () => {
     $("start-camera").textContent = "Restart camera";
     errorMessage.textContent = "";
   } catch {
-    showError("The camera could not open. You can choose a local sample selfie image instead.");
+    showError("The camera could not open. You can choose a selfie photo instead.");
     $("selfie-fallback").hidden = false;
   }
 });

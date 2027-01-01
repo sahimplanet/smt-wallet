@@ -1042,6 +1042,93 @@ app.post("/api/sms/verify-otp", async (req, res) => {
   return res.json({ verified: true, message: "Phone number verified." });
 });
 
+app.post("/api/email/send-otp", async (req, res) => {
+  const config = getSupabaseConfig();
+  if (!config.ready) {
+    return res.status(503).json({
+      error: "Email verification is not configured yet. Add SUPABASE_URL and SUPABASE_ANON_KEY in Secrets."
+    });
+  }
+
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: "Enter a valid email address." });
+  }
+
+  const allowed = await withinRateLimit(config, req, "email-send-otp", 3, 900, sha256(email));
+  if (!allowed) {
+    return res.status(429).json({ error: "Too many email code requests. Please wait a few minutes and try again." });
+  }
+
+  try {
+    const otpRes = await fetch(`${config.url}/auth/v1/otp`, {
+      method: "POST",
+      headers: {
+        apikey: config.apiKey,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ email, create_user: true })
+    });
+    if (!otpRes.ok) {
+      const payload = await safeJson(otpRes);
+      const detail = typeof payload?.msg === "string" ? payload.msg.trim().slice(0, 140) : "";
+      if (otpRes.status === 429) {
+        return res.status(429).json({ error: "Please wait a moment before requesting another email code." });
+      }
+      return res.status(otpRes.status >= 400 && otpRes.status < 600 ? otpRes.status : 502).json({
+        error: detail || "Could not send the verification email. Check your Supabase email settings and try again."
+      });
+    }
+    return res.json({ message: "Verification code sent to your email." });
+  } catch {
+    return res.status(502).json({ error: "Could not send the verification email right now. Please try again." });
+  }
+});
+
+app.post("/api/email/verify-otp", async (req, res) => {
+  const config = getSupabaseConfig();
+  if (!config.ready) {
+    return res.status(503).json({
+      error: "Email verification is not configured yet. Add SUPABASE_URL and SUPABASE_ANON_KEY in Secrets."
+    });
+  }
+
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
+  if (!isValidEmail(email) || !/^\d{6}$/.test(code)) {
+    return res.status(400).json({ error: "Enter a valid email address and the six-digit code sent to your inbox." });
+  }
+
+  const allowed = await withinRateLimit(config, req, "email-verify-otp", 10, 900, sha256(email));
+  if (!allowed) {
+    return res.status(429).json({ error: "Too many verification attempts. Please request a new code." });
+  }
+
+  try {
+    let verified = false;
+    for (const type of ["email", "signup"]) {
+      const verifyRes = await fetch(`${config.url}/auth/v1/verify`, {
+        method: "POST",
+        headers: {
+          apikey: config.apiKey,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ email, token: code, type })
+      });
+      if (verifyRes.ok) {
+        verified = true;
+        break;
+      }
+    }
+    if (!verified) {
+      return res.status(400).json({ error: "Invalid or expired verification code. Check your email and try again." });
+    }
+    return res.json({ verified: true, message: "Email address verified." });
+  } catch {
+    return res.status(502).json({ error: "Could not verify the email code right now. Please try again." });
+  }
+});
+
 app.post("/api/auth/login", async (req, res) => {
   const config = requireConfig(res);
   if (!config) return;

@@ -81,11 +81,22 @@ function sanitizeFilename(name, fallback) {
   return cleaned || fallback;
 }
 
+function cleanEnvValue(value) {
+  return typeof value === "string" ? value.trim().replace(/^['"]|['"]$/g, "").trim() : "";
+}
+
 function getSafeSupabaseUrl(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== "string") return "";
+  let cleaned = cleanEnvValue(rawUrl);
+  if (!cleaned) return { url: "", reason: "missing_url" };
+  if (/^postgres(ql)?:\/\//i.test(cleaned)) {
+    return { url: "", reason: "postgres_url" };
+  }
+  if (!/^https?:\/\//i.test(cleaned) && /^[a-z0-9-]+\.supabase\.co\/?$/i.test(cleaned)) {
+    cleaned = `https://${cleaned}`;
+  }
   try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== "https:") return "";
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== "https:") return { url: "", reason: "invalid_url" };
     const hostname = parsed.hostname.toLowerCase();
     if (
       hostname === "localhost" ||
@@ -96,23 +107,51 @@ function getSafeSupabaseUrl(rawUrl) {
       /^192\.168\./.test(hostname) ||
       /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)
     ) {
-      return "";
+      return { url: "", reason: "invalid_url" };
     }
-    return parsed.origin + parsed.pathname.replace(/\/+$/, "");
+    return { url: parsed.origin + parsed.pathname.replace(/\/+$/, ""), reason: "" };
   } catch {
-    return "";
+    return { url: "", reason: "invalid_url" };
   }
 }
 
 function getSupabaseConfig() {
-  const url = getSafeSupabaseUrl(process.env.SUPABASE_URL);
-  const apiKey = (process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "").trim();
-  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const rawUrl =
+    process.env.SUPABASE_URL ||
+    process.env.SUPABASE_PROJECT_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    "";
+  const { url, reason: urlReason } = getSafeSupabaseUrl(rawUrl);
+  const apiKey = cleanEnvValue(
+    process.env.SUPABASE_ANON_KEY ||
+      process.env.SUPABASE_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      ""
+  );
+  const serviceRoleKey = cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY || "");
+
+  let error = "";
+  if (!url) {
+    if (urlReason === "postgres_url") {
+      error =
+        "SUPABASE_URL must be your HTTPS Project URL (https://your-project.supabase.co), not a Postgres database URL.";
+    } else if (urlReason === "invalid_url") {
+      error = "SUPABASE_URL must be a valid https:// Supabase Project URL (from Project Settings → API).";
+    } else {
+      error = "SUPABASE_URL is missing in Secrets (use https://your-project.supabase.co from Project Settings → API).";
+    }
+  } else if (!apiKey) {
+    error = "SUPABASE_ANON_KEY (or SUPABASE_PUBLISHABLE_KEY) is missing in Secrets.";
+  }
+
   return {
     url,
     apiKey,
     serviceRoleKey,
-    ready: Boolean(url && apiKey)
+    ready: Boolean(url && apiKey),
+    error
   };
 }
 
@@ -209,7 +248,7 @@ async function authenticateUser(config, token) {
 function requireConfig(res) {
   const config = getSupabaseConfig();
   if (!config.ready) {
-    res.status(503).json({ error: "Account services are not configured yet." });
+    res.status(503).json({ error: config.error || "Account services are not configured yet." });
     return null;
   }
   return config;
@@ -320,20 +359,42 @@ function forwardGoogleStatus(res, status, fallbackMessage) {
   });
 }
 
+const ALLOWED_CORS_ORIGINS = new Set([
+  "https://visualerra.site",
+  "https://www.visualerra.site"
+]);
+
 app.use("/api", (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    const origin = req.headers.origin;
-    const expectedHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
-    if (origin && expectedHost) {
-      try {
-        if (new URL(origin).host !== expectedHost) {
-          return res.status(403).json({ error: "Cross-origin request blocked." });
-        }
-      } catch {
-        return res.status(403).json({ error: "Invalid request origin." });
-      }
+  const origin = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+  const expectedHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+
+  if (origin) {
+    let originUrl;
+    try {
+      originUrl = new URL(origin);
+    } catch {
+      return res.status(403).json({ error: "Invalid request origin." });
     }
+    const isSameOrigin = Boolean(expectedHost && originUrl.host === expectedHost);
+    const isAllowlisted = originUrl.protocol === "https:" && ALLOWED_CORS_ORIGINS.has(originUrl.origin);
+
+    if (isAllowlisted) {
+      res.setHeader("Access-Control-Allow-Origin", originUrl.origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    }
+
+    if (req.method === "OPTIONS") {
+      return isSameOrigin || isAllowlisted ? res.status(204).end() : res.status(403).end();
+    }
+
+    if (req.method !== "GET" && req.method !== "HEAD" && !isSameOrigin && !isAllowlisted) {
+      return res.status(403).json({ error: "Cross-origin request blocked." });
+    }
+  } else if (req.method === "OPTIONS") {
+    return res.status(204).end();
   }
   next();
 });
@@ -1046,7 +1107,7 @@ app.post("/api/email/send-otp", async (req, res) => {
   const config = getSupabaseConfig();
   if (!config.ready) {
     return res.status(503).json({
-      error: "Email verification is not configured yet. Add SUPABASE_URL and SUPABASE_ANON_KEY in Secrets."
+      error: config.error || "Email verification is not configured yet. Add SUPABASE_URL and SUPABASE_ANON_KEY in Secrets."
     });
   }
 
@@ -1089,7 +1150,7 @@ app.post("/api/email/verify-otp", async (req, res) => {
   const config = getSupabaseConfig();
   if (!config.ready) {
     return res.status(503).json({
-      error: "Email verification is not configured yet. Add SUPABASE_URL and SUPABASE_ANON_KEY in Secrets."
+      error: config.error || "Email verification is not configured yet. Add SUPABASE_URL and SUPABASE_ANON_KEY in Secrets."
     });
   }
 

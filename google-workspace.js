@@ -29,7 +29,15 @@ let currentUser = null;
 let activeForms = [];
 let selectedFormId = "";
 let activeResponderUri = "";
+let activeFolderUrl = "";
 let pendingConfirmAction = null;
+
+function syncGoogleContext() {
+  window.smtGoogleContext = {
+    formId: selectedFormId || "",
+    folderUrl: safeExternalUrl(activeFolderUrl) || ""
+  };
+}
 
 function safeExternalUrl(value) {
   if (typeof value !== "string" || !value.trim()) return "";
@@ -195,8 +203,15 @@ async function googleLogout() {
   activeForms = [];
   selectedFormId = "";
   activeResponderUri = "";
+  activeFolderUrl = "";
+  syncGoogleContext();
   needsAuth = true;
   hideConfirmBar();
+  const stats = $("forms-submission-stats");
+  if (stats) {
+    stats.replaceChildren();
+    stats.hidden = true;
+  }
   if (auth) {
     try {
       await signOut(auth);
@@ -339,10 +354,43 @@ function updateActiveFormLinks(formInfo) {
   renderAuthViews();
 }
 
+function renderSubmissionStats(responses) {
+  const stats = $("forms-submission-stats");
+  if (!stats) return;
+  stats.replaceChildren();
+  if (!selectedFormId) {
+    stats.hidden = true;
+    return;
+  }
+  const totalCount = Array.isArray(responses) ? responses.length : 0;
+  const userEmail = String(currentUser?.email || "").trim().toLowerCase();
+  const items = [["Total submissions", String(totalCount)]];
+  if (userEmail) {
+    const mineCount = responses.filter(
+      (entry) => String(entry?.respondentEmail || "").trim().toLowerCase() === userEmail
+    ).length;
+    items.push(["Your submissions", String(mineCount)]);
+  }
+  items.forEach(([label, value]) => {
+    const card = document.createElement("div");
+    card.className = "stat-card";
+    const labelEl = document.createElement("span");
+    labelEl.className = "stat-label";
+    labelEl.textContent = label;
+    const valEl = document.createElement("span");
+    valEl.className = "stat-value";
+    valEl.textContent = value;
+    card.append(labelEl, valEl);
+    stats.append(card);
+  });
+  stats.hidden = false;
+}
+
 function renderResponses(responses) {
   const container = $("forms-responses-list");
   if (!container) return;
   container.replaceChildren();
+  renderSubmissionStats(responses);
 
   if (!selectedFormId) {
     const empty = document.createElement("p");
@@ -415,6 +463,8 @@ function renderUploads(folder, files) {
   if (!container) return;
   container.replaceChildren();
 
+  activeFolderUrl = safeExternalUrl(folder?.webViewLink || "");
+  syncGoogleContext();
   if (folder?.webViewLink) {
     const folderBar = document.createElement("div");
     folderBar.className = "folder-bar";
@@ -490,6 +540,7 @@ function renderUploads(folder, files) {
 }
 
 async function loadResponsesForSelectedForm() {
+  syncGoogleContext();
   if (!selectedFormId) {
     renderResponses([]);
     updateActiveFormLinks(null);
@@ -751,6 +802,8 @@ function wireEvents() {
           if (sumLink) list.append(sumLink);
         }
         if (data.folder?.webViewLink) {
+          activeFolderUrl = safeExternalUrl(data.folder.webViewLink);
+          syncGoogleContext();
           const folderLink = createSafeLink(data.folder.webViewLink, "Open uploads folder ↗", "quiet inline-action");
           if (folderLink) list.append(folderLink);
         }

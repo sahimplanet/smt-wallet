@@ -17,6 +17,223 @@ let smsCooldownTimer = null;
 let facePreviewUrl = "";
 let cameraStream;
 const previewUrls = new Map();
+const DRAFT_STORAGE_KEY = "smt_wallet_application_draft";
+const DRAFT_FIELD_IDS = [
+  "full-name",
+  "kra-pin",
+  "id-number",
+  "certificate-number",
+  "phone-number",
+  "gender",
+  "home-location",
+  "email-address"
+];
+let keepDraftOnClose = false;
+let isSubmittingApplication = false;
+
+function saveApplicationDraft() {
+  if (currentStep >= 6) return;
+  const fields = {};
+  let hasAnyValue = false;
+  DRAFT_FIELD_IDS.forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    fields[id] = el.value;
+    if (el.value.trim()) hasAnyValue = true;
+  });
+  if (!hasAnyValue) {
+    try {
+      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore storage access errors.
+    }
+    return;
+  }
+  try {
+    window.localStorage.setItem(
+      DRAFT_STORAGE_KEY,
+      JSON.stringify({
+        fields,
+        currentStep: Math.max(0, Math.min(currentStep, 5)),
+        savedAt: new Date().toISOString()
+      })
+    );
+  } catch {
+    // Ignore storage quota/privacy errors.
+  }
+}
+
+function clearApplicationDraft() {
+  try {
+    window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors.
+  }
+}
+
+function restoreApplicationDraft() {
+  let raw = "";
+  try {
+    raw = window.localStorage.getItem(DRAFT_STORAGE_KEY) || "";
+  } catch {
+    return false;
+  }
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw);
+    const fields = parsed?.fields;
+    if (!fields || typeof fields !== "object") return false;
+    let restoredAny = false;
+    DRAFT_FIELD_IDS.forEach((id) => {
+      const el = $(id);
+      if (el && typeof fields[id] === "string") {
+        el.value = fields[id];
+        if (fields[id].trim()) restoredAny = true;
+      }
+    });
+    if (!restoredAny) return false;
+    const savedStep = Number(parsed.currentStep);
+    if (Number.isInteger(savedStep) && savedStep >= 0 && savedStep <= 5) {
+      // If images or verification are required past Step 1, start at Step 1 or Step 2 safely.
+      currentStep = savedStep > 1 ? 1 : savedStep;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isApplicationDirty() {
+  if (currentStep >= 6) return false;
+  const hasFieldText = DRAFT_FIELD_IDS.some((id) => $(id)?.value?.trim());
+  return hasFieldText || previewUrls.size > 0 || Boolean(facePreviewUrl);
+}
+
+function hideExitConfirm() {
+  const bar = $("application-exit-confirm");
+  if (bar) bar.hidden = true;
+}
+
+function showExitConfirm() {
+  const bar = $("application-exit-confirm");
+  if (!bar) return;
+  bar.hidden = false;
+  dialog.scrollTop = 0;
+  $("exit-save-btn")?.focus();
+}
+
+function formatKes(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return "KES 0.00";
+  return `KES ${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function formatTimestamp(iso) {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return String(iso);
+  return date.toLocaleString();
+}
+
+async function blobToBase64(blob) {
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const commaIndex = result.indexOf(",");
+      resolve(commaIndex >= 0 ? result.slice(commaIndex + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("Could not read one of your selected photos."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function collectApplicationImages() {
+  const files = [];
+  const frontFile = $("id-front")?.files?.[0];
+  if (frontFile) {
+    files.push({
+      label: "id_front",
+      name: frontFile.name || "id-front.jpg",
+      mimeType: frontFile.type || "image/jpeg",
+      dataBase64: await blobToBase64(frontFile)
+    });
+  }
+  const backFile = $("id-back")?.files?.[0];
+  if (backFile) {
+    files.push({
+      label: "id_back",
+      name: backFile.name || "id-back.jpg",
+      mimeType: backFile.type || "image/jpeg",
+      dataBase64: await blobToBase64(backFile)
+    });
+  }
+  const selfieFile = $("selfie-file")?.files?.[0];
+  if (selfieFile) {
+    files.push({
+      label: "selfie",
+      name: selfieFile.name || "selfie.jpg",
+      mimeType: selfieFile.type || "image/jpeg",
+      dataBase64: await blobToBase64(selfieFile)
+    });
+  } else if (facePreviewUrl && facePreviewUrl.startsWith("blob:")) {
+    const blob = await fetch(facePreviewUrl).then((r) => r.blob());
+    files.push({
+      label: "selfie",
+      name: "selfie.jpg",
+      mimeType: blob.type || "image/jpeg",
+      dataBase64: await blobToBase64(blob)
+    });
+  }
+  return files;
+}
+
+function renderSubmissionResult(data) {
+  const resultBox = $("submission-result");
+  const mailtoWrap = $("mailto-fallback-wrap");
+  const mailtoLink = $("mailto-fallback-link");
+  if (resultBox) {
+    resultBox.replaceChildren();
+    if (data.applicationId) {
+      appendSummaryRow(resultBox, "Reference", data.applicationId);
+    }
+    appendSummaryRow(
+      resultBox,
+      "Saved in database",
+      data.savedToSupabase ? "Yes" : "Pending database setup"
+    );
+    appendSummaryRow(
+      resultBox,
+      "Photos saved",
+      typeof data.documentsSaved === "number" ? String(data.documentsSaved) : "0"
+    );
+    appendSummaryRow(
+      resultBox,
+      "Registration attempt",
+      String(data.registrationAttempt || 1)
+    );
+    appendSummaryRow(
+      resultBox,
+      "Forwarded to review email",
+      data.emailForwarded
+        ? `Sent to ${data.forwardedTo || "sahimplanet@gmail.com"}`
+        : `Not sent automatically yet (${data.forwardedTo || "sahimplanet@gmail.com"})`
+    );
+    resultBox.hidden = false;
+  }
+  if (mailtoWrap && mailtoLink) {
+    const safeMailto = typeof data.mailtoUrl === "string" && data.mailtoUrl.startsWith("mailto:")
+      ? data.mailtoUrl
+      : "";
+    if (!data.emailForwarded && safeMailto) {
+      mailtoLink.href = safeMailto;
+      mailtoWrap.hidden = false;
+    } else {
+      mailtoLink.setAttribute("href", "#");
+      mailtoWrap.hidden = true;
+    }
+  }
+}
 
 function stopSmsCooldown(resetLabel = true) {
   if (smsCooldownTimer) {
@@ -183,6 +400,17 @@ function clearApplication() {
   }
   if ($("step-google-error")) $("step-google-error").textContent = "";
   if ($("step-google-status")) $("step-google-status").textContent = "";
+  if ($("draft-restored-note")) {
+    $("draft-restored-note").textContent = "";
+    $("draft-restored-note").hidden = true;
+  }
+  hideExitConfirm();
+  if ($("submission-result")) {
+    $("submission-result").replaceChildren();
+    $("submission-result").hidden = true;
+  }
+  if ($("mailto-fallback-wrap")) $("mailto-fallback-wrap").hidden = true;
+  if ($("mailto-fallback-link")) $("mailto-fallback-link").setAttribute("href", "#");
   errorMessage.textContent = "";
 }
 
@@ -281,6 +509,12 @@ function waitBriefly(callback, milliseconds = 450) {
 
 function openApplication() {
   clearApplication();
+  const restored = restoreApplicationDraft();
+  if (restored && $("draft-restored-note")) {
+    $("draft-restored-note").textContent =
+      "Your saved details were restored. Please re-attach your photos and complete verification checks.";
+    $("draft-restored-note").hidden = false;
+  }
   showStep();
   dialog.showModal();
 }
@@ -289,8 +523,57 @@ document.querySelectorAll("[data-open]").forEach((button) => {
   button.addEventListener("click", openApplication);
 });
 
-$("close").addEventListener("click", () => dialog.close());
-dialog.addEventListener("close", clearApplication);
+function attemptCloseApplication() {
+  if (isApplicationDirty()) {
+    showExitConfirm();
+    return;
+  }
+  keepDraftOnClose = false;
+  dialog.close();
+}
+
+$("close").addEventListener("click", attemptCloseApplication);
+dialog.addEventListener("cancel", (event) => {
+  if (isApplicationDirty()) {
+    event.preventDefault();
+    showExitConfirm();
+  }
+});
+dialog.addEventListener("close", () => {
+  if (keepDraftOnClose) {
+    keepDraftOnClose = false;
+    stopCamera();
+    hideExitConfirm();
+    return;
+  }
+  clearApplication();
+});
+
+$("exit-save-btn")?.addEventListener("click", () => {
+  saveApplicationDraft();
+  keepDraftOnClose = true;
+  hideExitConfirm();
+  dialog.close();
+});
+
+$("exit-discard-btn")?.addEventListener("click", () => {
+  keepDraftOnClose = false;
+  clearApplicationDraft();
+  clearApplication();
+  dialog.close();
+});
+
+$("exit-keep-btn")?.addEventListener("click", () => {
+  hideExitConfirm();
+});
+
+DRAFT_FIELD_IDS.forEach((id) => {
+  const el = $(id);
+  if (!el) return;
+  el.addEventListener("input", () => saveApplicationDraft());
+  el.addEventListener("change", () => saveApplicationDraft());
+});
+
 $("loading").addEventListener("cancel", (event) => event.preventDefault());
 form.addEventListener("submit", (event) => event.preventDefault());
 
@@ -363,8 +646,59 @@ $("next").addEventListener("click", async () => {
     }
   }
 
+  if (currentStep === 5) {
+    if (isSubmittingApplication) return;
+    isSubmittingApplication = true;
+    errorMessage.textContent = "";
+    $("next").disabled = true;
+    loader.showModal();
+    try {
+      const files = await collectApplicationImages();
+      const googleCtx = window.smtGoogleContext || {};
+      const res = await fetch("/api/applications/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: value("full-name"),
+          kraPin: value("kra-pin").toUpperCase(),
+          idNumber: value("id-number"),
+          certificateNumber: value("certificate-number"),
+          phoneNumber: value("phone-number"),
+          gender: value("gender"),
+          homeLocation: value("home-location"),
+          emailAddress: value("email-address").toLowerCase(),
+          googleFormId: typeof googleCtx.formId === "string" ? googleCtx.formId : "",
+          googleDriveFolderUrl: typeof googleCtx.folderUrl === "string" ? googleCtx.folderUrl : "",
+          files
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showError(typeof data.error === "string" ? data.error : "Could not submit your application. Please try again.");
+        return;
+      }
+      clearApplicationDraft();
+      hideExitConfirm();
+      if ($("draft-restored-note")) {
+        $("draft-restored-note").textContent = "";
+        $("draft-restored-note").hidden = true;
+      }
+      renderSubmissionResult(data);
+      currentStep = 6;
+      showStep();
+    } catch {
+      showError("Could not reach the server to submit your application. Your progress is saved.");
+    } finally {
+      loader.close();
+      isSubmittingApplication = false;
+      $("next").disabled = false;
+    }
+    return;
+  }
+
   waitBriefly(() => {
     currentStep += 1;
+    saveApplicationDraft();
     showStep();
   });
 });
@@ -372,11 +706,13 @@ $("next").addEventListener("click", async () => {
 $("previous").addEventListener("click", () => {
   if (currentStep > 0) {
     currentStep -= 1;
+    saveApplicationDraft();
     showStep();
   }
 });
 
 $("restart").addEventListener("click", () => {
+  clearApplicationDraft();
   clearApplication();
   showStep();
 });
@@ -413,9 +749,10 @@ function showAccountView(viewName) {
 }
 
 function showMemberTab(tabName) {
-  const tabs = ["support", "loan", "activity"];
+  const tabs = ["support", "loan", "activity", "password"];
   tabs.forEach((name) => {
-    $(`panel-${name}`).hidden = name !== tabName;
+    const panel = $(`panel-${name}`);
+    if (panel) panel.hidden = name !== tabName;
   });
   document.querySelectorAll("[data-member-tab]").forEach((button) => {
     const selected = button.dataset.memberTab === tabName;
@@ -456,11 +793,41 @@ function renderAccountData(data) {
   const displayName = profile?.full_name || profile?.username || data.user?.email || "Member";
   $("member-greeting").textContent = `Hello, ${displayName}.`;
 
+  const tempNotice = $("member-temp-notice");
+  if (tempNotice) tempNotice.hidden = !profile?.must_change_credentials;
+
+  const statsRow = $("member-stats");
+  if (statsRow) {
+    statsRow.replaceChildren();
+    const statItems = [
+      ["Balance", formatKes(profile?.balance ?? 0)],
+      ["Debt", formatKes(profile?.debt ?? 0)],
+      ["Forms submitted", String(data.submissionCount ?? 0)]
+    ];
+    statItems.forEach(([label, val]) => {
+      const card = document.createElement("div");
+      card.className = "stat-card";
+      const labelEl = document.createElement("span");
+      labelEl.className = "stat-label";
+      labelEl.textContent = label;
+      const valEl = document.createElement("span");
+      valEl.className = "stat-value";
+      valEl.textContent = val;
+      card.append(labelEl, valEl);
+      statsRow.append(card);
+    });
+    statsRow.hidden = false;
+  }
+
   const details = $("member-details");
   details.replaceChildren();
   if (profile?.username) appendSummaryRow(details, "Username", profile.username);
   if (data.user?.email) appendSummaryRow(details, "Email", data.user.email);
   if (profile?.member_since) appendSummaryRow(details, "Member since", profile.member_since);
+  if (profile?.last_seen_at) appendSummaryRow(details, "Last seen", formatTimestamp(profile.last_seen_at));
+  if (typeof profile?.registration_count === "number") {
+    appendSummaryRow(details, "Times registered", String(profile.registration_count));
+  }
 
   const activity = $("activity-list");
   activity.replaceChildren();
@@ -531,6 +898,8 @@ $("account-close").addEventListener("click", () => accountDialog.close());
 accountDialog.addEventListener("close", () => {
   $("login-password").value = "";
   $("reset-new-password").value = "";
+  if ($("new-account-password")) $("new-account-password").value = "";
+  if ($("confirm-account-password")) $("confirm-account-password").value = "";
   setAccountMessage("", "");
 });
 
@@ -657,6 +1026,37 @@ $("loan-form").addEventListener("submit", async (event) => {
     $("loan-form").reset();
     setAccountMessage("", data.requestId ? `Loan request submitted (ref: ${data.requestId}).` : "Loan request submitted.");
     await refreshAccount();
+  } catch (err) {
+    setAccountMessage(err.message);
+  }
+});
+
+$("member-change-password-cta")?.addEventListener("click", () => {
+  showMemberTab("password");
+  $("new-account-password")?.focus();
+});
+
+$("change-password-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const newPassword = $("new-account-password")?.value || "";
+  const confirmPassword = $("confirm-account-password")?.value || "";
+  if (newPassword.length < 12 || newPassword.length > 128) {
+    setAccountMessage("Choose a new password between 12 and 128 characters.");
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    setAccountMessage("Passwords do not match.");
+    return;
+  }
+  setAccountMessage("", "Updating password…");
+  try {
+    const data = await apiRequest("/api/account/change-password", {
+      method: "POST",
+      body: JSON.stringify({ newPassword })
+    });
+    $("change-password-form").reset();
+    if ($("member-temp-notice")) $("member-temp-notice").hidden = true;
+    setAccountMessage("", data.message || "Your password has been updated.");
   } catch (err) {
     setAccountMessage(err.message);
   }
@@ -857,7 +1257,15 @@ $("theme-toggle").addEventListener("click", () => {
   $("theme-toggle").setAttribute("aria-pressed", String(nextTheme === "dark"));
 });
 
-window.addEventListener("beforeunload", () => {
+window.addEventListener("beforeunload", (event) => {
+  if (dialog.open && isApplicationDirty()) {
+    saveApplicationDraft();
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+
+window.addEventListener("pagehide", () => {
   stopCamera();
   previewUrls.forEach((url) => URL.revokeObjectURL(url));
 });

@@ -88,6 +88,15 @@
         <button class="quiet close-button" id="close" type="button">Close</button>
       </div>
       <progress id="progress" max="6" value="1" aria-label="Application progress"></progress>
+      <p class="form-status" id="draft-restored-note" role="status" aria-live="polite" hidden></p>
+      <div id="application-exit-confirm" class="confirm-bar" role="alertdialog" aria-labelledby="exit-confirm-text" hidden>
+        <p id="exit-confirm-text">You have entered information in this application. Would you like to save your progress before closing?</p>
+        <div class="upload-actions">
+          <button type="button" id="exit-save-btn">Save &amp; close</button>
+          <button type="button" class="quiet danger-text" id="exit-discard-btn">Discard &amp; close</button>
+          <button type="button" class="quiet" id="exit-keep-btn">Keep editing</button>
+        </div>
+      </div>
       <form id="application-form" novalidate>
         <section class="step">
           <span class="overline">STEP 1 · YOUR DETAILS</span>
@@ -190,6 +199,10 @@
           <span class="overline">APPLICATION COMPLETE</span>
           <h2>You’re all set.</h2>
           <p>Close this window when you’re done to clear your local details and photo previews.</p>
+          <div id="submission-result" class="summary" hidden></div>
+          <div id="mailto-fallback-wrap" class="upload-actions" hidden>
+            <a id="mailto-fallback-link" class="button-link" href="#">Send summary by email ↗</a>
+          </div>
           <button type="button" id="restart" class="quiet">Start over</button>
         </section>
       </form>
@@ -260,12 +273,18 @@
       <section class="account-view" id="view-dashboard" hidden>
         <span class="overline">YOUR ACCOUNT</span>
         <h2 id="member-greeting">Hello.</h2>
+        <div id="member-temp-notice" class="confirm-bar" role="status" hidden>
+          <p>You signed in with temporary credentials. Please choose a new password now.</p>
+          <button type="button" class="inline-action" id="member-change-password-cta">Change password</button>
+        </div>
+        <div id="member-stats" class="stats-row" hidden></div>
         <div id="member-details" class="summary"></div>
 
         <div class="account-tabs" role="tablist" aria-label="Account sections">
           <button type="button" class="quiet tab-button is-active" role="tab" aria-selected="true" data-member-tab="support">Support</button>
           <button type="button" class="quiet tab-button" role="tab" aria-selected="false" data-member-tab="loan">Loan request</button>
           <button type="button" class="quiet tab-button" role="tab" aria-selected="false" data-member-tab="activity">Activity</button>
+          <button type="button" class="quiet tab-button" role="tab" aria-selected="false" data-member-tab="password">Password</button>
         </div>
 
         <div class="member-panel" id="panel-support">
@@ -291,6 +310,15 @@
 
         <div class="member-panel" id="panel-activity" hidden>
           <div id="activity-list" class="summary"></div>
+        </div>
+
+        <div class="member-panel" id="panel-password" hidden>
+          <p class="help-text">Update your temporary or current password (at least 12 characters).</p>
+          <form id="change-password-form" novalidate>
+            <label for="new-account-password">New password<input id="new-account-password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
+            <label for="confirm-account-password">Confirm new password<input id="confirm-account-password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
+            <button type="submit" class="full-button">Update password</button>
+          </form>
         </div>
 
         <div class="account-footer">
@@ -363,6 +391,7 @@
         </div>
 
         <div id="forms-panel-responses">
+          <div id="forms-submission-stats" class="stats-row" hidden></div>
           <div id="forms-responses-list"></div>
         </div>
 

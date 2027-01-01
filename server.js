@@ -36,6 +36,7 @@ app.use((_req, res, next) => {
 });
 
 app.use("/api/workspace/uploads", express.json({ limit: "25mb" }));
+app.use("/api/applications/submit", express.json({ limit: "25mb" }));
 app.use(express.json({ limit: "32kb" }));
 
 function sha256(value) {
@@ -130,7 +131,9 @@ function getSupabaseConfig() {
       process.env.VITE_SUPABASE_ANON_KEY ||
       ""
   );
-  const serviceRoleKey = cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY || "");
+  const serviceRoleKey = cleanEnvValue(
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || ""
+  );
 
   let error = "";
   if (!url) {
@@ -1190,6 +1193,293 @@ app.post("/api/email/verify-otp", async (req, res) => {
   }
 });
 
+async function uploadToSupabaseStorage(config, objectPath, buffer, mimeType) {
+  const encodedPath = objectPath
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+  const res = await fetch(`${config.url}/storage/v1/object/identity-documents/${encodedPath}`, {
+    method: "POST",
+    headers: {
+      apikey: config.serviceRoleKey,
+      Authorization: `Bearer ${config.serviceRoleKey}`,
+      "Content-Type": mimeType,
+      "x-upsert": "false"
+    },
+    body: buffer
+  });
+  return res.ok;
+}
+
+function getAdminNotificationEmail() {
+  const raw = cleanEnvValue(process.env.ADMIN_NOTIFICATION_EMAIL || "sahimplanet@gmail.com");
+  return isValidEmail(raw) ? raw : "sahimplanet@gmail.com";
+}
+
+function buildMailtoFallback(toEmail, details, uploadedLabels) {
+  const subject = `SMT Wallet Application — ${details.fullName || details.phoneNumber}`;
+  const lines = [
+    "New SMT Wallet Account Application",
+    "",
+    `Full name: ${details.fullName}`,
+    `KRA PIN: ${details.kraPin}`,
+    `ID number: ${details.idNumber}`,
+    `Certificate number: ${details.certificateNumber}`,
+    `Phone number: ${details.phoneNumber}`,
+    `Gender: ${details.gender}`,
+    `Home location: ${details.homeLocation}`,
+    `Email address: ${details.emailAddress}`,
+    `Uploaded documents: ${uploadedLabels.length ? uploadedLabels.join(", ") : "None attached"}`,
+    `Submitted at: ${details.submittedAt}`
+  ];
+  return `mailto:${encodeURIComponent(toEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(
+    lines.join("\n")
+  )}`;
+}
+
+async function forwardApplicationEmail(toEmail, details, validatedFiles, meta) {
+  const resendKey = cleanEnvValue(process.env.RESEND_API_KEY || "");
+  if (!resendKey) return { sent: false, reason: "missing_resend_key" };
+
+  const fromEmail = cleanEnvValue(process.env.RESEND_FROM_EMAIL || "SMT Wallet <onboarding@resend.dev>");
+  const textBody = [
+    "New SMT Wallet account-opening application received.",
+    "",
+    `Application ID: ${meta.applicationId || "Not saved to database"}`,
+    `Registration attempt #: ${meta.registrationAttempt}`,
+    `Full name: ${details.fullName}`,
+    `KRA PIN: ${details.kraPin}`,
+    `ID number: ${details.idNumber}`,
+    `Certificate number: ${details.certificateNumber}`,
+    `Phone number: ${details.phoneNumber}`,
+    `Gender: ${details.gender}`,
+    `Home location: ${details.homeLocation}`,
+    `Email address: ${details.emailAddress}`,
+    `Submitted at: ${details.submittedAt}`,
+    `Documents saved in Supabase Storage: ${meta.documentsSaved}`
+  ].join("\n");
+
+  const attachments = validatedFiles.map((file) => ({
+    filename: sanitizeFilename(`${file.label}_${file.name}`, `${file.label}.jpg`),
+    content: file.buffer.toString("base64")
+  }));
+
+  try {
+    const emailRes = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [toEmail],
+        reply_to: isValidEmail(details.emailAddress) ? details.emailAddress : undefined,
+        subject: `New SMT Wallet Application: ${details.fullName}`,
+        text: textBody,
+        attachments
+      })
+    });
+    if (!emailRes.ok) {
+      return { sent: false, reason: `provider_${emailRes.status}` };
+    }
+    return { sent: true, reason: "" };
+  } catch {
+    return { sent: false, reason: "network_error" };
+  }
+}
+
+app.post("/api/applications/submit", async (req, res) => {
+  const details = {
+    fullName: String(req.body?.fullName || "").trim().slice(0, 120),
+    kraPin: String(req.body?.kraPin || "").trim().toUpperCase().slice(0, 20),
+    idNumber: String(req.body?.idNumber || "").trim().slice(0, 20),
+    certificateNumber: String(req.body?.certificateNumber || "").trim().slice(0, 30),
+    phoneNumber: String(req.body?.phoneNumber || "").trim().slice(0, 25),
+    gender: String(req.body?.gender || "").trim().slice(0, 20),
+    homeLocation: String(req.body?.homeLocation || "").trim().slice(0, 120),
+    emailAddress: String(req.body?.emailAddress || "").trim().toLowerCase().slice(0, 254),
+    googleFormId: isValidGoogleId(req.body?.googleFormId) ? String(req.body.googleFormId).trim() : "",
+    googleDriveFolderUrl: sanitizeSafeHttpsUrl(req.body?.googleDriveFolderUrl),
+    submittedAt: new Date().toISOString()
+  };
+
+  if (
+    details.fullName.split(/\s+/).filter(Boolean).length < 2 ||
+    !/^[A-Z]\d{9}[A-Z]$/.test(details.kraPin) ||
+    !/^\d{6,9}$/.test(details.idNumber) ||
+    !/^\d{1,15}$/.test(details.certificateNumber) ||
+    !normalizeSmsPhone(details.phoneNumber) ||
+    !["Female", "Male", "Other"].includes(details.gender) ||
+    !details.homeLocation ||
+    !isValidEmail(details.emailAddress)
+  ) {
+    return res.status(400).json({ error: "Please complete all required application fields with valid details." });
+  }
+
+  const supaConfig = getSupabaseConfig();
+  const allowed = await withinRateLimit(
+    supaConfig,
+    req,
+    "application-submit",
+    5,
+    3600,
+    sha256(details.phoneNumber)
+  );
+  if (!allowed) {
+    return res.status(429).json({ error: "Too many submissions. Please wait and try again later." });
+  }
+
+  const filesInput = Array.isArray(req.body?.files) ? req.body.files : [];
+  if (filesInput.length > 5) {
+    return res.status(400).json({ error: "Too many files attached." });
+  }
+
+  const allowedLabels = new Set(["id_front", "id_back", "selfie", "other"]);
+  const validatedFiles = [];
+  for (const item of filesInput) {
+    const mimeType = String(item?.mimeType || "").trim().toLowerCase();
+    const dataBase64 = typeof item?.dataBase64 === "string" ? item.dataBase64.trim() : "";
+    const label = allowedLabels.has(item?.label) ? item.label : "other";
+    const name = sanitizeFilename(item?.name || `${label}.jpg`, `${label}.jpg`);
+    if (!ALLOWED_UPLOAD_MIMES.has(mimeType)) {
+      return res.status(400).json({ error: "Only JPG, PNG, WebP, or GIF images can be uploaded." });
+    }
+    if (!dataBase64 || !/^[A-Za-z0-9+/=]+$/.test(dataBase64)) {
+      return res.status(400).json({ error: "One of the uploaded images is invalid." });
+    }
+    const buffer = Buffer.from(dataBase64, "base64");
+    if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
+      return res.status(400).json({ error: "Each image must be smaller than 5 MB." });
+    }
+    validatedFiles.push({ label, name, mimeType, buffer });
+  }
+
+  const forwardedTo = getAdminNotificationEmail();
+  let applicationId = "";
+  let registrationAttempt = 1;
+  let savedToSupabase = false;
+  let documentsSaved = 0;
+  const storedPaths = { id_front: null, id_back: null, selfie: null };
+
+  if (supaConfig.url && supaConfig.serviceRoleKey) {
+    try {
+      const normalizedPhone = normalizeSmsPhone(details.phoneNumber) || details.phoneNumber;
+      const attemptRes = await serviceRequest(supaConfig, "/rest/v1/rpc/record_registration_attempt", {
+        method: "POST",
+        body: JSON.stringify({ p_phone: normalizedPhone, p_email: details.emailAddress })
+      });
+      if (attemptRes.ok) {
+        const count = Number(await safeJson(attemptRes));
+        if (Number.isFinite(count) && count >= 1) registrationAttempt = count;
+      }
+
+      const folderKey = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}`;
+      const uploadedDocs = [];
+      for (const file of validatedFiles) {
+        const objectPath = `${folderKey}/${file.label}_${file.name}`;
+        const ok = await uploadToSupabaseStorage(supaConfig, objectPath, file.buffer, file.mimeType);
+        if (ok) {
+          documentsSaved += 1;
+          if (file.label in storedPaths) storedPaths[file.label] = objectPath;
+          uploadedDocs.push({
+            document_type: file.label,
+            storage_bucket: "identity-documents",
+            storage_path: objectPath,
+            file_name: file.name,
+            mime_type: file.mimeType,
+            size_bytes: file.buffer.length
+          });
+        }
+      }
+
+      const insertRes = await serviceRequest(supaConfig, "/rest/v1/applications?select=id", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          full_name: details.fullName,
+          kra_pin: details.kraPin,
+          id_number: details.idNumber,
+          certificate_number: details.certificateNumber,
+          phone: normalizedPhone,
+          gender: details.gender,
+          home_location: details.homeLocation,
+          email: details.emailAddress,
+          id_front_path: storedPaths.id_front,
+          id_back_path: storedPaths.id_back,
+          selfie_path: storedPaths.selfie,
+          google_form_id: details.googleFormId || null,
+          google_drive_folder_url: details.googleDriveFolderUrl || null,
+          forwarded_to_email: forwardedTo,
+          email_forwarded: false,
+          registration_attempt: registrationAttempt,
+          status: "pending"
+        })
+      });
+
+      if (insertRes.ok) {
+        const rows = await safeJson(insertRes);
+        applicationId = Array.isArray(rows) ? String(rows[0]?.id || "") : "";
+        savedToSupabase = Boolean(applicationId);
+        if (applicationId && uploadedDocs.length) {
+          await serviceRequest(supaConfig, "/rest/v1/application_documents", {
+            method: "POST",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify(uploadedDocs.map((doc) => ({ ...doc, application_id: applicationId })))
+          });
+        }
+        if (applicationId) {
+          await serviceRequest(supaConfig, "/rest/v1/form_submissions", {
+            method: "POST",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify({
+              application_id: applicationId,
+              form_id: details.googleFormId || null,
+              respondent_email: details.emailAddress,
+              submission_source: "app"
+            })
+          });
+        }
+      }
+    } catch {
+      // Keep submission resilient and report accurate persistence status below.
+    }
+  }
+
+  const emailResult = await forwardApplicationEmail(forwardedTo, details, validatedFiles, {
+    applicationId,
+    registrationAttempt,
+    documentsSaved
+  });
+
+  if (savedToSupabase && applicationId && emailResult.sent && supaConfig.serviceRoleKey) {
+    try {
+      await serviceRequest(supaConfig, `/rest/v1/applications?id=eq.${encodeURIComponent(applicationId)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ email_forwarded: true, updated_at: new Date().toISOString() })
+      });
+    } catch {
+      // Non-fatal metadata update.
+    }
+  }
+
+  return res.status(201).json({
+    ok: true,
+    applicationId,
+    registrationAttempt,
+    savedToSupabase,
+    documentsSaved,
+    emailForwarded: emailResult.sent,
+    forwardedTo,
+    mailtoUrl: buildMailtoFallback(
+      forwardedTo,
+      details,
+      validatedFiles.map((f) => f.label)
+    )
+  });
+});
+
 app.post("/api/auth/login", async (req, res) => {
   const config = requireConfig(res);
   if (!config) return;
@@ -1484,24 +1774,86 @@ app.get("/api/account/me", async (req, res) => {
   };
 
   try {
-    const [profileRes, loansRes, supportRes] = await Promise.all([
-      fetch(`${config.url}/rest/v1/account_profile?select=username,full_name,member_since&limit=1`, { headers: userHeaders }),
+    if (config.serviceRoleKey) {
+      serviceRequest(config, `/rest/v1/profiles?auth_user_id=eq.${encodeURIComponent(user.id)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ last_seen_at: new Date().toISOString() })
+      }).catch(() => {});
+    }
+
+    let profileRes = await fetch(
+      `${config.url}/rest/v1/account_profile?select=username,full_name,member_since,balance,debt,last_seen_at,registration_count,must_change_credentials&limit=1`,
+      { headers: userHeaders }
+    );
+    if (!profileRes.ok) {
+      profileRes = await fetch(
+        `${config.url}/rest/v1/account_profile?select=username,full_name,member_since&limit=1`,
+        { headers: userHeaders }
+      );
+    }
+
+    const [loansRes, supportRes, subsRes] = await Promise.all([
       fetch(`${config.url}/rest/v1/loan_requests?select=id,requested_amount,purpose,status,created_at&order=created_at.desc&limit=10`, { headers: userHeaders }),
-      fetch(`${config.url}/rest/v1/support_requests?select=id,request_type,status,created_at&order=created_at.desc&limit=10`, { headers: userHeaders })
+      fetch(`${config.url}/rest/v1/support_requests?select=id,request_type,status,created_at&order=created_at.desc&limit=10`, { headers: userHeaders }),
+      fetch(`${config.url}/rest/v1/form_submissions?select=id&limit=100`, { headers: userHeaders })
     ]);
 
     const profiles = profileRes.ok ? await safeJson(profileRes) : [];
     const loanRequests = loansRes.ok ? await safeJson(loansRes) : [];
     const supportRequests = supportRes.ok ? await safeJson(supportRes) : [];
+    const submissions = subsRes.ok ? await safeJson(subsRes) : [];
 
     return res.json({
       user: { id: user.id, email: user.email || "" },
       profile: Array.isArray(profiles) ? profiles[0] || null : null,
       loanRequests: Array.isArray(loanRequests) ? loanRequests : [],
-      supportRequests: Array.isArray(supportRequests) ? supportRequests : []
+      supportRequests: Array.isArray(supportRequests) ? supportRequests : [],
+      submissionCount: Array.isArray(submissions) ? submissions.length : 0
     });
   } catch {
     return res.status(502).json({ error: GENERIC_FAILURE_MSG });
+  }
+});
+
+app.post("/api/account/change-password", async (req, res) => {
+  const config = requireConfig(res);
+  if (!config) return;
+
+  const token = extractBearer(req);
+  const user = await authenticateUser(config, token);
+  if (!user) {
+    return res.status(401).json({ error: "Please sign in again to continue." });
+  }
+
+  const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+  if (newPassword.length < 12 || newPassword.length > 128) {
+    return res.status(400).json({ error: "Choose a new password between 12 and 128 characters." });
+  }
+
+  try {
+    const updateRes = await fetch(`${config.url}/auth/v1/user`, {
+      method: "PUT",
+      headers: {
+        apikey: config.apiKey,
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ password: newPassword })
+    });
+    if (!updateRes.ok) {
+      return res.status(400).json({ error: "Could not update your password. Please try again." });
+    }
+    if (config.serviceRoleKey) {
+      serviceRequest(config, `/rest/v1/profiles?auth_user_id=eq.${encodeURIComponent(user.id)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ must_change_credentials: false, last_seen_at: new Date().toISOString() })
+      }).catch(() => {});
+    }
+    return res.json({ message: "Your password has been updated." });
+  } catch {
+    return res.status(502).json({ error: "Could not update your password right now. Please try again." });
   }
 });
 

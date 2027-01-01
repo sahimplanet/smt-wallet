@@ -1,330 +1,333 @@
-const views = ["home", "login", "dashboard"];
-const authPanels = ["login-panel", "password-panel", "username-panel"];
-const toast = document.querySelector("#toast");
-const config = window.MORROW_CONFIG;
-let session = readSession();
-let toastTimer;
+const $ = (id) => document.getElementById(id);
+const dialog = $("application");
+const loader = $("loading");
+const steps = [...document.querySelectorAll(".step")];
+const form = $("application-form");
+const errorMessage = $("form-error");
 
-function readSession() {
-  try {
-    return JSON.parse(sessionStorage.getItem("morrow-session") || "null");
-  } catch {
-    sessionStorage.removeItem("morrow-session");
-    return null;
-  }
-}
+let currentStep = 0;
+let humanCheckPassed = false;
+let emailCodeSent = false;
+let facePreviewUrl = "";
+let cameraStream;
+const previewUrls = new Map();
 
-function saveSession(value) {
-  session = value;
-  sessionStorage.setItem("morrow-session", JSON.stringify(value));
-}
-
-function clearSession() {
-  session = null;
-  sessionStorage.removeItem("morrow-session");
-}
-
-function showView(name) {
-  views.forEach((view) => {
-    document.querySelector(`#${view}-view`).classList.toggle("hidden", view !== name);
+function showStep() {
+  steps.forEach((step, index) => {
+    step.hidden = index !== currentStep;
   });
-  if (name === "login") showPanel("login-panel");
-  window.scrollTo({ top: 0, behavior: "smooth" });
-}
+  errorMessage.textContent = "";
+  $("progress").value = Math.min(currentStep + 1, 6);
+  $("step-count").textContent = currentStep < 6 ? `Step ${currentStep + 1} of 6` : "Demo complete";
+  $("step-navigation").hidden = currentStep > 5;
+  $("previous").disabled = currentStep === 0;
+  $("next").textContent = currentStep === 5 ? "Finish demo" : "Next";
 
-function showPanel(panelId) {
-  authPanels.forEach((id) => {
-    document.querySelector(`#${id}`).classList.toggle("hidden", id !== panelId);
-  });
-  document.querySelector("#otp-step").classList.add("hidden");
-  document.querySelector("#auth-message").classList.add("hidden");
-}
-
-function showAuthMessage(message, isError = false) {
-  const element = document.querySelector("#auth-message");
-  element.textContent = message;
-  element.classList.remove("hidden", "error-message");
-  if (isError) element.classList.add("error-message");
-}
-
-function showToast(message) {
-  toast.textContent = message;
-  toast.classList.remove("hidden");
-  window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toast.classList.add("hidden"), 4500);
-}
-
-function assertConfig() {
-  if (!config?.supabaseUrl || !config?.supabasePublishableKey) {
-    throw new Error("Supabase isn’t configured. Add the project URL and publishable key to config.js.");
+  if (currentStep === 2) {
+    $("phone-code-copy").textContent = `Enter the demo code for ${value("phone-number")}. No message will be sent.`;
   }
+  if (currentStep === 5) renderSummary();
+
+  const heading = steps[currentStep].querySelector("h2");
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+  dialog.scrollTop = 0;
 }
 
-async function refreshSessionIfNeeded() {
-  if (!session?.refresh_token) return;
-  if ((session.expires_at || 0) > Math.floor(Date.now() / 1000) + 60) return;
-  const response = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
-    method: "POST",
-    headers: { apikey: config.supabasePublishableKey, "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh_token: session.refresh_token })
-  });
-  if (!response.ok) {
-    clearSession();
-    throw new Error("Your session expired. Please sign in again.");
+function value(id) {
+  return $(id).value.trim();
+}
+
+function showError(message) {
+  errorMessage.textContent = message;
+  errorMessage.focus();
+}
+
+function stopCamera() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach((track) => track.stop());
+    cameraStream = undefined;
   }
-  saveSession(await response.json());
+  $("camera").srcObject = null;
+  $("camera").hidden = true;
+  $("take-photo").hidden = true;
 }
 
-async function callFunction(name, body, authenticated = false) {
-  assertConfig();
-  if (authenticated) {
-    if (!session?.access_token) throw new Error("Please sign in again to continue.");
-    await refreshSessionIfNeeded();
+function revokePreview(id) {
+  const url = previewUrls.get(id);
+  if (url) URL.revokeObjectURL(url);
+  previewUrls.delete(id);
+}
+
+function setImagePreview(file, imageId) {
+  const image = $(imageId);
+  revokePreview(imageId);
+  if (!file) {
+    image.removeAttribute("src");
+    image.hidden = true;
+    return;
   }
-  const headers = {
-    apikey: config.supabasePublishableKey,
-    "Content-Type": "application/json"
-  };
-  if (authenticated) headers.Authorization = `Bearer ${session.access_token}`;
-  const response = await fetch(`${config.supabaseUrl}/functions/v1/${name}`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body)
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "The request could not be completed.");
-  return result;
+  if (!file.type.startsWith("image/")) {
+    showError("Choose an image file for the local preview.");
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    showError("For this demo, choose an image smaller than 5 MB.");
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  previewUrls.set(imageId, url);
+  image.src = url;
+  image.hidden = false;
 }
 
-async function loadProfile() {
-  const response = await fetch(`${config.supabaseUrl}/rest/v1/account_profile?select=full_name,member_since`, {
-    headers: {
-      apikey: config.supabasePublishableKey,
-      Authorization: `Bearer ${session.access_token}`
+function clearDemo() {
+  stopCamera();
+  previewUrls.forEach((url) => URL.revokeObjectURL(url));
+  previewUrls.clear();
+  facePreviewUrl = "";
+  humanCheckPassed = false;
+  emailCodeSent = false;
+  currentStep = 0;
+  form.reset();
+
+  ["front-preview", "back-preview", "selfie-preview"].forEach((id) => {
+    $(id).removeAttribute("src");
+    $(id).hidden = true;
+  });
+  $("email-code").disabled = true;
+  $("send-email-code").textContent = "Send demo code";
+  $("verify-captcha").disabled = false;
+  $("verify-captcha").textContent = "Run demo check";
+  $("start-camera").textContent = "Start camera";
+  $("selfie-fallback").hidden = true;
+  errorMessage.textContent = "";
+}
+
+function validateStep() {
+  if (currentStep === 0) {
+    const kra = value("kra-pin").toUpperCase();
+    const phone = value("phone-number").replace(/\s/g, "");
+    if (value("full-name").split(/\s+/).filter(Boolean).length < 2) {
+      return "Enter a fictional first and last name.";
     }
-  });
-  if (!response.ok) throw new Error("Couldn’t load your profile. Please sign in again.");
-  const profiles = await response.json();
-  if (!profiles[0]) throw new Error("No account profile is set up for this login.");
-
-  const profile = profiles[0];
-  document.querySelector("#member-first-name").textContent = `${profile.full_name.trim().split(/\s+/)[0]}.`;
-  const since = new Date(`${profile.member_since}T00:00:00Z`);
-  document.querySelector("#membership-start").textContent = since.toLocaleDateString(undefined, {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC"
-  });
-  const eligible = isAtLeastSixMonths(since);
-  const loanButton = document.querySelector("#loan-button");
-  loanButton.disabled = !eligible;
-  loanButton.textContent = eligible ? "Request a loan review ↗" : "Available after 6 months";
-  loanButton.title = eligible ? "" : "Loan requests become available after 6 months of membership.";
-}
-
-function isAtLeastSixMonths(memberSince) {
-  const now = new Date();
-  const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 6, 1));
-  const day = Math.min(now.getUTCDate(), new Date(Date.UTC(cutoff.getUTCFullYear(), cutoff.getUTCMonth() + 1, 0)).getUTCDate());
-  cutoff.setUTCDate(day);
-  return memberSince.getTime() <= cutoff.getTime();
-}
-
-function showFormError(targetId, error) {
-  const element = document.querySelector(targetId);
-  element.textContent = error.message || "The request could not be completed.";
-  element.classList.remove("hidden");
-  element.classList.add("error-message");
-}
-
-document.querySelectorAll("[data-view]").forEach((button) => {
-  button.addEventListener("click", () => showView(button.dataset.view));
-});
-
-document.querySelectorAll("[data-panel]").forEach((button) => {
-  button.addEventListener("click", () => showPanel(button.dataset.panel));
-});
-
-document.querySelector("#login-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const submit = event.currentTarget.querySelector('[type="submit"]');
-  submit.disabled = true;
-  try {
-    const form = new FormData(event.currentTarget);
-    const result = await callFunction("username-login", {
-      username: form.get("username"),
-      password: form.get("password")
-    });
-    saveSession(result);
-    await loadProfile();
-    showView("dashboard");
-  } catch (error) {
-    clearSession();
-    showAuthMessage(error.message, true);
-  } finally {
-    submit.disabled = false;
-  }
-});
-
-document.querySelector("#phone-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const submit = event.currentTarget.querySelector('[type="submit"]');
-  submit.disabled = true;
-  try {
-    const phone = new FormData(event.currentTarget).get("phone");
-    const result = await callFunction("request-password-reset-otp", { phone });
-    document.querySelector("#otp-step").classList.remove("hidden");
-    document.querySelector("#otp").focus();
-    showAuthMessage(result.message || "If the number is registered, a code will be sent.");
-  } catch (error) {
-    showAuthMessage(error.message, true);
-  } finally {
-    submit.disabled = false;
-  }
-});
-
-document.querySelector("#otp-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const submit = event.currentTarget.querySelector('[type="submit"]');
-  submit.disabled = true;
-  try {
-    const form = new FormData(event.currentTarget);
-    const result = await callFunction("complete-password-reset", {
-      phone: new FormData(document.querySelector("#phone-form")).get("phone"),
-      code: form.get("otp"),
-      password: form.get("new-password")
-    });
-    event.currentTarget.reset();
-    document.querySelector("#phone-form").reset();
-    showPanel("login-panel");
-    showAuthMessage(result.message || "Password updated. You can now sign in.");
-  } catch (error) {
-    showAuthMessage(error.message, true);
-  } finally {
-    submit.disabled = false;
-  }
-});
-
-document.querySelector("#username-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const submit = event.currentTarget.querySelector('[type="submit"]');
-  const resultElement = document.querySelector("#username-result");
-  submit.disabled = true;
-  resultElement.classList.add("hidden");
-  try {
-    const form = new FormData(event.currentTarget);
-    const result = await callFunction("recover-username", {
-      governmentId: form.get("account-id"),
-      accountNumber: form.get("account-number"),
-      phone: form.get("recovery-phone"),
-      fullName: form.get("full-name"),
-      dateOfBirth: form.get("dob")
-    });
-    resultElement.textContent = result.message;
-    resultElement.classList.remove("hidden", "error-message");
-  } catch (error) {
-    showFormError("#username-result", error);
-  } finally {
-    submit.disabled = false;
-  }
-});
-
-document.querySelector("#loan-button").addEventListener("click", () => {
-  if (document.querySelector("#loan-button").disabled) return;
-  document.querySelector("#loan-result").classList.add("hidden");
-  document.querySelector("#loan-dialog").classList.remove("hidden");
-  document.querySelector("#loan-amount").focus();
-});
-
-document.querySelector("#close-loan-dialog").addEventListener("click", () => {
-  document.querySelector("#loan-dialog").classList.add("hidden");
-});
-
-document.querySelector("#loan-dialog").addEventListener("click", (event) => {
-  if (event.target.id === "loan-dialog") event.currentTarget.classList.add("hidden");
-});
-
-document.querySelector("#loan-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const submit = event.currentTarget.querySelector('[type="submit"]');
-  submit.disabled = true;
-  try {
-    const form = new FormData(event.currentTarget);
-    const result = await callFunction("submit-loan-request", {
-      amount: form.get("loan-amount"),
-      purpose: form.get("loan-purpose")
-    }, true);
-    document.querySelector("#loan-result").textContent = `Request submitted for review. Reference: ${result.requestId}. This is not a loan approval.`;
-    document.querySelector("#loan-result").classList.remove("hidden", "error-message");
-  } catch (error) {
-    showFormError("#loan-result", error);
-  } finally {
-    submit.disabled = false;
-  }
-});
-
-async function createSupportRequest(requestType, resultElement) {
-  resultElement.classList.remove("hidden", "error-message");
-  resultElement.textContent = "Submitting your request…";
-  try {
-    const result = await callFunction("create-support-request", { requestType }, true);
-    const ticket = result.ticketId ? result.ticketId.slice(0, 8).toUpperCase() : "created";
-    resultElement.textContent = requestType === "account_closure"
-      ? `Call request submitted · Ticket ${ticket}. Support will contact your verified phone to discuss account closure; this does not immediately delete your account.`
-      : `Call request submitted · Ticket ${ticket}. Support will contact your verified phone.`;
-  } catch (error) {
-    resultElement.textContent = error.message;
-    resultElement.classList.add("error-message");
-  }
-}
-
-document.querySelector("#support-button").addEventListener("click", () => {
-  createSupportRequest("account_help", document.querySelector("#support-result"));
-});
-
-document.querySelector('[data-action="account-delete"]').addEventListener("click", (event) => {
-  event.preventDefault();
-  createSupportRequest("account_closure", document.querySelector("#support-result"));
-});
-
-document.querySelector('[data-action="show-transactions"]').addEventListener("click", () => {
-  showToast("These are sample transactions, not live account activity.");
-});
-
-document.querySelector('[data-action="logout"]').addEventListener("click", async () => {
-  try {
-    if (session?.access_token) {
-      await fetch(`${config.supabaseUrl}/auth/v1/logout`, {
-        method: "POST",
-        headers: {
-          apikey: config.supabasePublishableKey,
-          Authorization: `Bearer ${session.access_token}`
-        }
-      });
+    if (kra.startsWith("P")) {
+      return "This demo treats a PIN starting with P as a business PIN. Please use an individual sample PIN.";
     }
-  } catch {
-    showToast("Signed out on this device. The server could not confirm token revocation.");
-  } finally {
-    clearSession();
-    showView("home");
+    if (!/^[A-Z]\d{9}[A-Z]$/.test(kra)) {
+      return "Enter a sample KRA PIN in the format A123456789B.";
+    }
+    if (!/^\d{6,9}$/.test(value("id-number"))) {
+      return "Enter a sample ID number with 6 to 9 digits.";
+    }
+    if (!/^\d{1,15}$/.test(value("certificate-number"))) {
+      return "Enter a sample certificate number using digits only.";
+    }
+    if (!/^0[17]\d{8}$/.test(phone)) {
+      return "Enter a sample 10-digit phone number starting with 07 or 01.";
+    }
+    if (!value("gender") || !value("home-location")) {
+      return "Choose a gender and enter a sample home location.";
+    }
+  }
+  if (currentStep === 1 && (!previewUrls.has("front-preview") || !previewUrls.has("back-preview"))) {
+    return "Add local sample images of both sides of an ID to continue.";
+  }
+  if (currentStep === 2 && value("sms-code") !== "123456") {
+    return "Enter the demo code 123456.";
+  }
+  if (currentStep === 3 && (!emailCodeSent || !/^\S+@\S+\.\S+$/.test(value("email-address")) || value("email-code") !== "123456")) {
+    return "Enter a sample email, select “Send demo code,” then enter 123456.";
+  }
+  if (currentStep === 4 && !facePreviewUrl) {
+    return "Take a local sample selfie or choose a sample image to continue.";
+  }
+  if (currentStep === 5 && !humanCheckPassed) {
+    return "Run the demo check before finishing this walkthrough.";
+  }
+  return "";
+}
+
+function renderSummary() {
+  const summary = $("application-summary");
+  summary.replaceChildren();
+  const entries = [
+    ["Name", value("full-name")],
+    ["KRA PIN", value("kra-pin").toUpperCase()],
+    ["ID number", value("id-number")],
+    ["Certificate number", value("certificate-number")],
+    ["Phone", value("phone-number")],
+    ["Gender", value("gender")],
+    ["Home", value("home-location")],
+    ["Email", value("email-address")],
+    ["ID images", "2 local previews"],
+    ["Selfie", "1 local preview"]
+  ];
+  entries.forEach(([label, text]) => {
+    const row = document.createElement("p");
+    const title = document.createElement("strong");
+    title.textContent = `${label}: `;
+    row.append(title, document.createTextNode(text));
+    summary.append(row);
+  });
+}
+
+function waitForDemo(callback, milliseconds = 450) {
+  loader.showModal();
+  window.setTimeout(() => {
+    loader.close();
+    callback();
+  }, milliseconds);
+}
+
+function openApplication() {
+  clearDemo();
+  showStep();
+  dialog.showModal();
+}
+
+document.querySelectorAll("[data-open]").forEach((button) => {
+  button.addEventListener("click", openApplication);
+});
+
+$("close").addEventListener("click", () => dialog.close());
+dialog.addEventListener("close", clearDemo);
+$("loading").addEventListener("cancel", (event) => event.preventDefault());
+form.addEventListener("submit", (event) => event.preventDefault());
+
+$("next").addEventListener("click", () => {
+  const message = validateStep();
+  if (message) {
+    showError(message);
+    return;
+  }
+  waitForDemo(() => {
+    currentStep += 1;
+    showStep();
+  });
+});
+
+$("previous").addEventListener("click", () => {
+  if (currentStep > 0) {
+    currentStep -= 1;
+    showStep();
   }
 });
 
-document.querySelector(".avatar-button").addEventListener("click", () => {
-  showToast("Profile settings are not included in this prototype.");
+$("restart").addEventListener("click", () => {
+  clearDemo();
+  showStep();
 });
 
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") document.querySelector("#loan-dialog").classList.add("hidden");
+$("more").addEventListener("click", () => {
+  $("features").scrollIntoView({ behavior: "smooth" });
 });
 
-if (session?.access_token) {
-  refreshSessionIfNeeded()
-    .then(loadProfile)
-    .then(() => showView("dashboard"))
-    .catch((error) => {
-      clearSession();
-      showView("login");
-      showAuthMessage(error.message, true);
-    });
-}
+$("login").addEventListener("click", () => {
+  $("login-notice").hidden = false;
+});
+
+$("id-front").addEventListener("change", (event) => setImagePreview(event.target.files[0], "front-preview"));
+$("id-back").addEventListener("change", (event) => setImagePreview(event.target.files[0], "back-preview"));
+
+$("email-address").addEventListener("input", () => {
+  emailCodeSent = false;
+  $("email-code").value = "";
+  $("email-code").disabled = true;
+  $("send-email-code").textContent = "Send demo code";
+});
+
+$("send-email-code").addEventListener("click", () => {
+  if (!/^\S+@\S+\.\S+$/.test(value("email-address"))) {
+    showError("Enter a sample email address first.");
+    return;
+  }
+  errorMessage.textContent = "";
+  waitForDemo(() => {
+    emailCodeSent = true;
+    $("email-code").disabled = false;
+    $("send-email-code").textContent = "Demo code ready";
+    $("email-code").focus();
+  }, 300);
+});
+
+$("verify-captcha").addEventListener("click", () => {
+  waitForDemo(() => {
+    humanCheckPassed = true;
+    $("verify-captcha").disabled = true;
+    $("verify-captcha").textContent = "Demo check complete";
+    errorMessage.textContent = "";
+  }, 300);
+});
+
+$("start-camera").addEventListener("click", async () => {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    showError("Camera access is not available here. Choose a sample selfie image instead.");
+    $("selfie-fallback").hidden = false;
+    return;
+  }
+  try {
+    stopCamera();
+    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+    $("camera").srcObject = cameraStream;
+    $("camera").hidden = false;
+    $("take-photo").hidden = false;
+    $("selfie-preview").hidden = true;
+    $("selfie-fallback").hidden = true;
+    facePreviewUrl = "";
+    $("start-camera").textContent = "Restart camera";
+    errorMessage.textContent = "";
+  } catch {
+    showError("The camera could not open. You can choose a local sample selfie image instead.");
+    $("selfie-fallback").hidden = false;
+  }
+});
+
+$("take-photo").addEventListener("click", () => {
+  const video = $("camera");
+  if (!video.videoWidth || !video.videoHeight) {
+    showError("The camera is still starting. Try again in a moment.");
+    return;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+  canvas.toBlob((blob) => {
+    if (!blob) {
+      showError("The local camera preview could not be created. Please try again.");
+      return;
+    }
+    revokePreview("selfie-preview");
+    facePreviewUrl = URL.createObjectURL(blob);
+    previewUrls.set("selfie-preview", facePreviewUrl);
+    $("selfie-preview").src = facePreviewUrl;
+    $("selfie-preview").hidden = false;
+    stopCamera();
+    $("start-camera").textContent = "Retake photo";
+  }, "image/jpeg", 0.85);
+});
+
+$("selfie-file").addEventListener("change", (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  setImagePreview(file, "selfie-preview");
+  const url = previewUrls.get("selfie-preview");
+  facePreviewUrl = url || "";
+});
+
+$("theme-toggle").addEventListener("click", () => {
+  const root = document.documentElement;
+  const isDark = root.dataset.theme === "dark" ||
+    (!root.dataset.theme && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const nextTheme = isDark ? "light" : "dark";
+  root.dataset.theme = nextTheme;
+  $("theme-toggle").textContent = nextTheme === "dark" ? "Light mode" : "Dark mode";
+  $("theme-toggle").setAttribute("aria-label", `Switch to ${nextTheme === "dark" ? "light" : "dark"} theme`);
+  $("theme-toggle").setAttribute("aria-pressed", String(nextTheme === "dark"));
+});
+
+window.addEventListener("beforeunload", () => {
+  stopCamera();
+  previewUrls.forEach((url) => URL.revokeObjectURL(url));
+});

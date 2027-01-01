@@ -101,6 +101,12 @@ function clearDemo() {
   $("verify-captcha").textContent = "Run demo check";
   $("start-camera").textContent = "Start camera";
   $("selfie-fallback").hidden = true;
+  if ($("step-upload-results")) {
+    $("step-upload-results").replaceChildren();
+    $("step-upload-results").hidden = true;
+  }
+  if ($("step-google-error")) $("step-google-error").textContent = "";
+  if ($("step-google-status")) $("step-google-status").textContent = "";
   errorMessage.textContent = "";
 }
 
@@ -223,8 +229,293 @@ $("more").addEventListener("click", () => {
   $("features").scrollIntoView({ behavior: "smooth" });
 });
 
-$("login").addEventListener("click", () => {
-  $("login-notice").hidden = false;
+const accountDialog = $("account-dialog");
+const accountError = $("account-error");
+const accountStatus = $("account-status");
+let sessionToken = "";
+
+function setAccountMessage(error = "", status = "") {
+  accountError.textContent = error;
+  accountStatus.textContent = status;
+  if (error) accountError.focus();
+}
+
+function showAccountView(viewName) {
+  const views = {
+    login: { id: "view-login", overline: "MEMBER ACCESS" },
+    reset: { id: "view-reset", overline: "PASSWORD RESET" },
+    recover: { id: "view-recover", overline: "USERNAME RECOVERY" },
+    dashboard: { id: "view-dashboard", overline: "MEMBER ACCOUNT" }
+  };
+  const active = views[viewName] || views.login;
+  Object.values(views).forEach((entry) => {
+    $(entry.id).hidden = entry.id !== active.id;
+  });
+  $("account-overline").textContent = active.overline;
+  setAccountMessage("", "");
+  accountDialog.scrollTop = 0;
+}
+
+function showMemberTab(tabName) {
+  const tabs = ["support", "loan", "activity"];
+  tabs.forEach((name) => {
+    $(`panel-${name}`).hidden = name !== tabName;
+  });
+  document.querySelectorAll("[data-member-tab]").forEach((button) => {
+    const selected = button.dataset.memberTab === tabName;
+    button.classList.toggle("is-active", selected);
+    button.setAttribute("aria-selected", String(selected));
+  });
+  setAccountMessage("", "");
+}
+
+async function apiRequest(url, options = {}) {
+  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+  const response = await fetch(url, { ...options, headers });
+  let data = {};
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+  if (!response.ok) {
+    const error = new Error(typeof data.error === "string" ? data.error : "We couldn’t complete that request.");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+function appendSummaryRow(container, label, text) {
+  const row = document.createElement("p");
+  const title = document.createElement("strong");
+  title.textContent = `${label}: `;
+  row.append(title, document.createTextNode(text));
+  container.append(row);
+}
+
+function renderAccountData(data) {
+  const profile = data.profile;
+  const displayName = profile?.full_name || profile?.username || data.user?.email || "Member";
+  $("member-greeting").textContent = `Hello, ${displayName}.`;
+
+  const details = $("member-details");
+  details.replaceChildren();
+  if (profile?.username) appendSummaryRow(details, "Username", profile.username);
+  if (data.user?.email) appendSummaryRow(details, "Email", data.user.email);
+  if (profile?.member_since) appendSummaryRow(details, "Member since", profile.member_since);
+
+  const activity = $("activity-list");
+  activity.replaceChildren();
+  const loans = Array.isArray(data.loanRequests) ? data.loanRequests : [];
+  const tickets = Array.isArray(data.supportRequests) ? data.supportRequests : [];
+
+  if (!loans.length && !tickets.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "No loan or support requests yet.";
+    activity.append(empty);
+    return;
+  }
+
+  if (loans.length) {
+    const heading = document.createElement("div");
+    heading.className = "activity-heading";
+    heading.textContent = "Loan requests";
+    activity.append(heading);
+    loans.forEach((loan) => {
+      appendSummaryRow(activity, loan.status || "pending", `KES ${loan.requested_amount} — ${loan.purpose}`);
+    });
+  }
+
+  if (tickets.length) {
+    const heading = document.createElement("div");
+    heading.className = "activity-heading";
+    heading.textContent = "Support requests";
+    activity.append(heading);
+    tickets.forEach((ticket) => {
+      const label = ticket.request_type === "account_closure" ? "Account closure" : "Account help";
+      appendSummaryRow(activity, ticket.status || "open", label);
+    });
+  }
+}
+
+async function refreshAccount() {
+  try {
+    const data = await apiRequest("/api/account/me", { method: "GET" });
+    renderAccountData(data);
+    $("login").textContent = "Account";
+    return true;
+  } catch (err) {
+    if (err.status === 401) {
+      sessionToken = "";
+      $("login").textContent = "Log in";
+      showAccountView("login");
+      setAccountMessage("Please sign in again to continue.");
+    } else {
+      setAccountMessage(err.message);
+    }
+    return false;
+  }
+}
+
+$("login").addEventListener("click", async () => {
+  if (sessionToken) {
+    showAccountView("dashboard");
+    showMemberTab("support");
+    accountDialog.showModal();
+    await refreshAccount();
+  } else {
+    showAccountView("login");
+    accountDialog.showModal();
+  }
+});
+
+$("account-close").addEventListener("click", () => accountDialog.close());
+accountDialog.addEventListener("close", () => {
+  $("login-password").value = "";
+  $("reset-new-password").value = "";
+  setAccountMessage("", "");
+});
+
+document.querySelectorAll("[data-account-view]").forEach((button) => {
+  button.addEventListener("click", () => showAccountView(button.dataset.accountView));
+});
+
+document.querySelectorAll("[data-member-tab]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    const tab = button.dataset.memberTab;
+    showMemberTab(tab);
+    if (tab === "activity" && sessionToken) {
+      await refreshAccount();
+    }
+  });
+});
+
+$("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const identifier = value("login-identifier").toLowerCase();
+  const password = $("login-password").value;
+  if (!identifier || !password) {
+    setAccountMessage("Enter your username or email and password.");
+    return;
+  }
+  setAccountMessage("", "Signing in…");
+  try {
+    const data = await apiRequest("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ identifier, password })
+    });
+    sessionToken = data.accessToken || "";
+    $("login-password").value = "";
+    $("login").textContent = "Account";
+    showAccountView("dashboard");
+    showMemberTab("support");
+    const ok = await refreshAccount();
+    if (ok) setAccountMessage("", "");
+  } catch (err) {
+    setAccountMessage(err.message);
+  }
+});
+
+$("reset-request-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const phone = value("reset-phone");
+  setAccountMessage("", "Sending request…");
+  try {
+    const data = await apiRequest("/api/auth/password-reset/request", {
+      method: "POST",
+      body: JSON.stringify({ phone })
+    });
+    setAccountMessage("", data.message || "If the number is registered, a code will be sent.");
+  } catch (err) {
+    setAccountMessage(err.message);
+  }
+});
+
+$("reset-complete-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const phone = value("reset-phone");
+  const code = value("reset-code");
+  const password = $("reset-new-password").value;
+  setAccountMessage("", "Updating password…");
+  try {
+    const data = await apiRequest("/api/auth/password-reset/complete", {
+      method: "POST",
+      body: JSON.stringify({ phone, code, password })
+    });
+    $("reset-complete-form").reset();
+    showAccountView("login");
+    setAccountMessage("", data.message || "Password updated. You can now sign in.");
+  } catch (err) {
+    setAccountMessage(err.message);
+  }
+});
+
+$("recover-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setAccountMessage("", "Submitting request…");
+  try {
+    const data = await apiRequest("/api/auth/recover-username", {
+      method: "POST",
+      body: JSON.stringify({
+        accountNumber: value("recover-account"),
+        governmentId: value("recover-id"),
+        phone: value("recover-phone"),
+        fullName: value("recover-name"),
+        dateOfBirth: value("recover-dob")
+      })
+    });
+    $("recover-form").reset();
+    setAccountMessage("", data.message || "Your request has been received.");
+  } catch (err) {
+    setAccountMessage(err.message);
+  }
+});
+
+$("support-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setAccountMessage("", "Creating support request…");
+  try {
+    const data = await apiRequest("/api/support-requests", {
+      method: "POST",
+      body: JSON.stringify({ requestType: $("support-type").value })
+    });
+    setAccountMessage("", data.ticketId ? `Support request created (ref: ${data.ticketId}).` : "Support request created.");
+    await refreshAccount();
+  } catch (err) {
+    setAccountMessage(err.message);
+  }
+});
+
+$("loan-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const amount = Number(value("loan-amount"));
+  const purpose = value("loan-purpose");
+  setAccountMessage("", "Submitting loan request…");
+  try {
+    const data = await apiRequest("/api/loan-requests", {
+      method: "POST",
+      body: JSON.stringify({ amount, purpose })
+    });
+    $("loan-form").reset();
+    setAccountMessage("", data.requestId ? `Loan request submitted (ref: ${data.requestId}).` : "Loan request submitted.");
+    await refreshAccount();
+  } catch (err) {
+    setAccountMessage(err.message);
+  }
+});
+
+$("logout-button").addEventListener("click", async () => {
+  try {
+    await apiRequest("/api/auth/logout", { method: "POST" });
+  } catch {
+    // Ignore upstream logout errors and clear local session.
+  }
+  sessionToken = "";
+  $("login").textContent = "Log in";
+  showAccountView("login");
+  setAccountMessage("", "Signed out.");
 });
 
 $("id-front").addEventListener("change", (event) => setImagePreview(event.target.files[0], "front-preview"));

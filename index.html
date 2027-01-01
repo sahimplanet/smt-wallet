@@ -9,6 +9,7 @@
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="styles.css">
     <script src="app.js" defer></script>
+    <script type="module" src="google-workspace.js"></script>
   </head>
   <body>
     <header>
@@ -16,9 +17,9 @@
         <a class="logo" href="#" aria-label="SMT Wallet home">SMT Wallet</a>
         <div class="header-actions">
           <button class="quiet theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme">Dark mode</button>
+          <button class="quiet theme-toggle" id="open-forms" type="button">Forms</button>
           <div class="login-action">
             <button class="quiet login-button" id="login" type="button">Log in</button>
-            <span id="login-notice" class="login-notice" role="status" hidden>Login isn’t available in this design prototype.</span>
           </div>
         </div>
       </div>
@@ -75,7 +76,7 @@
       <span class="footer-link">Terms and conditions · coming soon</span>
       <span class="footer-link">Privacy policy · coming soon</span>
       <span class="footer-link">Cookie policy · coming soon</span>
-      <p class="copyright">© 2027 SMT Wallet. All rights reserved.<br><strong>Prototype:</strong> details entered here are not sent or stored. Use fictional information only.</p>
+      <p class="copyright">© 2027 SMT Wallet. All rights reserved.</p>
     </footer>
 
     <dialog id="loading" class="loading-dialog" aria-label="Please wait">
@@ -150,6 +151,37 @@
           <div id="application-summary" class="summary"></div>
           <button type="button" class="quiet captcha-button" id="verify-captcha">Run demo check</button>
           <small class="help-text">This is a visual demo check, not a real CAPTCHA or identity check.</small>
+
+          <div class="google-upload-box">
+            <span class="overline">GOOGLE FORMS & DRIVE</span>
+            <p class="help-text">Upload your ID front, ID back, selfie, and application summary directly to Google Drive.</p>
+            <div id="step-google-signed-out">
+              <button type="button" id="step-google-signin-btn" class="gsi-material-button">
+                <div class="gsi-material-button-state"></div>
+                <div class="gsi-material-button-content-wrapper">
+                  <div class="gsi-material-button-icon">
+                    <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style="display: block;">
+                      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
+                      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
+                      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
+                      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
+                      <path fill="none" d="M0 0h48v48H0z"></path>
+                    </svg>
+                  </div>
+                  <span class="gsi-material-button-contents">Sign in with Google</span>
+                </div>
+              </button>
+            </div>
+            <div id="step-google-signed-in" hidden>
+              <div class="upload-actions">
+                <button type="button" id="step-upload-drive-btn">Upload files to Google Drive</button>
+                <a id="step-active-form-link" class="quiet button-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Open Google Form ↗</a>
+              </div>
+              <div id="step-upload-results" class="summary" hidden></div>
+            </div>
+            <p class="form-error" id="step-google-error" role="alert" aria-live="polite"></p>
+            <p class="form-status" id="step-google-status" role="status" aria-live="polite"></p>
+          </div>
         </section>
 
         <section class="step" hidden>
@@ -165,6 +197,180 @@
         <button class="quiet" id="previous" type="button">Back</button>
         <button id="next" type="button">Next</button>
       </div>
+    </dialog>
+
+    <dialog id="account-dialog" aria-labelledby="account-title">
+      <div class="dialog-header">
+        <div><span id="account-overline" class="step-count">MEMBER ACCESS</span><h2 id="account-title" class="visually-hidden">SMT Wallet account</h2></div>
+        <button class="quiet close-button" id="account-close" type="button">Close</button>
+      </div>
+
+      <section class="account-view" id="view-login">
+        <span class="overline">SIGN IN</span>
+        <h2>Welcome back.</h2>
+        <p>Sign in with your username or email address to manage your account.</p>
+        <form id="login-form" novalidate>
+          <label for="login-identifier">Username or email<input id="login-identifier" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+          <label for="login-password">Password<input id="login-password" type="password" autocomplete="current-password"></label>
+          <button type="submit" class="full-button">Sign in</button>
+        </form>
+        <div class="account-links">
+          <button type="button" class="text-link" data-account-view="reset">Forgot password?</button>
+          <button type="button" class="text-link" data-account-view="recover">Forgot username?</button>
+        </div>
+      </section>
+
+      <section class="account-view" id="view-reset" hidden>
+        <span class="overline">PASSWORD RESET</span>
+        <h2>Reset your password.</h2>
+        <p>Enter your phone number in international format to request a six-digit code.</p>
+        <form id="reset-request-form" novalidate>
+          <label for="reset-phone">Phone number<input id="reset-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+254712345678"></label>
+          <button type="submit" class="quiet full-button">Send reset code</button>
+        </form>
+        <form id="reset-complete-form" class="sub-form" novalidate>
+          <label for="reset-code">Six-digit code<input id="reset-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+          <label for="reset-new-password">New password (12+ characters)<input id="reset-new-password" type="password" autocomplete="new-password"></label>
+          <button type="submit" class="full-button">Update password</button>
+        </form>
+        <div class="account-links">
+          <button type="button" class="text-link" data-account-view="login">Back to sign in</button>
+        </div>
+      </section>
+
+      <section class="account-view" id="view-recover" hidden>
+        <span class="overline">USERNAME RECOVERY</span>
+        <h2>Recover your username.</h2>
+        <p>Provide your account details and our team will review your request.</p>
+        <form id="recover-form" novalidate>
+          <label for="recover-account">Account number<input id="recover-account" autocomplete="off"></label>
+          <label for="recover-id">National ID number<input id="recover-id" autocomplete="off"></label>
+          <label for="recover-phone">Phone number<input id="recover-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+254712345678"></label>
+          <label for="recover-name">Full name<input id="recover-name" autocomplete="name"></label>
+          <label for="recover-dob">Date of birth<input id="recover-dob" type="date" autocomplete="bday"></label>
+          <button type="submit" class="full-button">Submit recovery request</button>
+        </form>
+        <div class="account-links">
+          <button type="button" class="text-link" data-account-view="login">Back to sign in</button>
+        </div>
+      </section>
+
+      <section class="account-view" id="view-dashboard" hidden>
+        <span class="overline">YOUR ACCOUNT</span>
+        <h2 id="member-greeting">Hello.</h2>
+        <div id="member-details" class="summary"></div>
+
+        <div class="account-tabs" role="tablist" aria-label="Account sections">
+          <button type="button" class="quiet tab-button is-active" role="tab" aria-selected="true" data-member-tab="support">Support</button>
+          <button type="button" class="quiet tab-button" role="tab" aria-selected="false" data-member-tab="loan">Loan request</button>
+          <button type="button" class="quiet tab-button" role="tab" aria-selected="false" data-member-tab="activity">Activity</button>
+        </div>
+
+        <div class="member-panel" id="panel-support">
+          <form id="support-form" novalidate>
+            <label for="support-type">Request type
+              <select id="support-type">
+                <option value="account_help">Account help</option>
+                <option value="account_closure">Account closure</option>
+              </select>
+            </label>
+            <button type="submit" class="full-button">Create support request</button>
+          </form>
+        </div>
+
+        <div class="member-panel" id="panel-loan" hidden>
+          <p class="help-text">Available after 6 months of membership.</p>
+          <form id="loan-form" novalidate>
+            <label for="loan-amount">Requested amount (KES)<input id="loan-amount" type="number" min="1" max="1000000" step="0.01" inputmode="decimal"></label>
+            <label for="loan-purpose">Purpose (5–500 characters)<textarea id="loan-purpose" rows="3" maxlength="500"></textarea></label>
+            <button type="submit" class="full-button">Submit loan request</button>
+          </form>
+        </div>
+
+        <div class="member-panel" id="panel-activity" hidden>
+          <div id="activity-list" class="summary"></div>
+        </div>
+
+        <div class="account-footer">
+          <button type="button" class="quiet" id="logout-button">Sign out</button>
+        </div>
+      </section>
+
+      <p class="form-error" id="account-error" role="alert" aria-live="polite" tabindex="-1"></p>
+      <p class="form-status" id="account-status" role="status" aria-live="polite"></p>
+    </dialog>
+
+    <dialog id="forms-dialog" class="forms-dialog" aria-labelledby="forms-title">
+      <div class="dialog-header">
+        <div><span class="step-count">GOOGLE FORMS &amp; DRIVE</span><h2 id="forms-title" class="visually-hidden">Google Forms and Drive uploads</h2></div>
+        <button class="quiet close-button" id="forms-close" type="button">Close</button>
+      </div>
+
+      <section id="forms-checking" class="account-view">
+        <p class="empty-state">Checking Google connection…</p>
+      </section>
+
+      <section id="forms-signed-out" class="account-view" hidden>
+        <span class="overline">CONNECT GOOGLE WORKSPACE</span>
+        <h2>Manage forms, responses &amp; uploads.</h2>
+        <p>Sign in with Google to create or select your SMT Wallet account-opening Google Form, collect ID and selfie uploads in Google Drive, and view all submitted responses.</p>
+        <button type="button" id="google-signin-btn" class="gsi-material-button">
+          <div class="gsi-material-button-state"></div>
+          <div class="gsi-material-button-content-wrapper">
+            <div class="gsi-material-button-icon">
+              <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style="display: block;">
+                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
+                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
+                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
+                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
+                <path fill="none" d="M0 0h48v48H0z"></path>
+              </svg>
+            </div>
+            <span class="gsi-material-button-contents">Sign in with Google</span>
+          </div>
+        </button>
+      </section>
+
+      <section id="forms-signed-in" class="account-view" hidden>
+        <div class="google-account-bar">
+          <span id="google-user-email" class="response-meta"></span>
+          <button type="button" class="quiet inline-action" id="google-signout-btn">Sign out</button>
+        </div>
+
+        <label for="forms-select">Active account-opening Google Form
+          <select id="forms-select"></select>
+        </label>
+
+        <div class="upload-actions">
+          <button type="button" id="forms-create-btn">Create account-opening form</button>
+          <button type="button" class="quiet" id="forms-refresh">Refresh</button>
+        </div>
+        <div id="active-form-links" class="upload-actions"></div>
+
+        <div id="forms-confirm-bar" class="confirm-bar" role="alertdialog" aria-labelledby="forms-confirm-text" hidden>
+          <p id="forms-confirm-text"></p>
+          <div class="upload-actions">
+            <button type="button" id="forms-confirm-proceed">Confirm</button>
+            <button type="button" class="quiet" id="forms-confirm-cancel">Cancel</button>
+          </div>
+        </div>
+
+        <div class="account-tabs" role="tablist" aria-label="Google Forms sections">
+          <button type="button" class="quiet tab-button is-active" role="tab" aria-selected="true" data-forms-tab="responses">Responses</button>
+          <button type="button" class="quiet tab-button" role="tab" aria-selected="false" data-forms-tab="uploads">Drive uploads</button>
+        </div>
+
+        <div id="forms-panel-responses">
+          <div id="forms-responses-list"></div>
+        </div>
+
+        <div id="forms-panel-uploads" hidden>
+          <div id="forms-uploads-list"></div>
+        </div>
+      </section>
+
+      <p class="form-error" id="forms-error" role="alert" aria-live="polite" tabindex="-1"></p>
+      <p class="form-status" id="forms-status" role="status" aria-live="polite"></p>
     </dialog>
   </body>
 </html>

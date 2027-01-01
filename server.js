@@ -810,8 +810,15 @@ function getOtpSecret() {
 }
 
 function getMobileSasaConfig() {
-  const apiToken = (process.env.MOBILESASA_API_TOKEN || "").trim();
-  const senderID = (process.env.MOBILESASA_SENDER_ID || "").trim();
+  const apiToken = (process.env.MOBILESASA_API_TOKEN || "")
+    .trim()
+    .replace(/^['"]|['"]$/g, "")
+    .replace(/^Bearer\s+/i, "")
+    .trim();
+  const senderID = (process.env.MOBILESASA_SENDER_ID || "")
+    .trim()
+    .replace(/^['"]|['"]$/g, "")
+    .trim();
   return {
     apiToken,
     senderID,
@@ -873,6 +880,7 @@ async function sendMobileSasaSms(config, { phone, message }) {
     method: "POST",
     headers: {
       Authorization: `Bearer ${config.apiToken}`,
+      Accept: "application/json",
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
@@ -883,11 +891,44 @@ async function sendMobileSasaSms(config, { phone, message }) {
   });
   const payload = await safeJson(response);
   if (!response.ok || payload?.status === false) {
-    const status = response.status === 422 ? 400 : response.status >= 400 && response.status < 600 ? response.status : 502;
-    const messageText =
-      response.status === 422
-        ? "Please enter a valid mobile phone number."
-        : "Could not send the SMS verification code right now. Please try again.";
+    const code = String(payload?.responseCode || "").trim();
+    const rawDetail = typeof payload?.message === "string" ? payload.message.trim().slice(0, 140) : "";
+    console.warn(`[MobileSasa] Send failed: http=${response.status} code=${code || "none"} detail=${rawDetail || "none"}`);
+
+    if (response.status === 401 || code === "0401") {
+      throw Object.assign(
+        new Error("MobileSasa rejected the API token (401). Check MOBILESASA_API_TOKEN in Secrets (must be your active mbs_ token)."),
+        { status: 502 }
+      );
+    }
+    if (response.status === 402 || code === "0402") {
+      throw Object.assign(
+        new Error("MobileSasa SMS balance is insufficient (402). Top up your MobileSasa account and try again."),
+        { status: 402 }
+      );
+    }
+    if (response.status === 403 || code === "0403") {
+      throw Object.assign(
+        new Error("MobileSasa denied access (403). Make sure your API token has the Send Messages permission and your Sender ID is approved."),
+        { status: 502 }
+      );
+    }
+    if (response.status === 409 || code === "0409") {
+      throw Object.assign(
+        new Error("MobileSasa blocked a duplicate SMS sent earlier today. Try again shortly."),
+        { status: 409 }
+      );
+    }
+    if (response.status === 422 || code === "0422") {
+      throw Object.assign(
+        new Error(rawDetail || "MobileSasa rejected the phone number or Sender ID (check MOBILESASA_SENDER_ID case sensitivity)."),
+        { status: 400 }
+      );
+    }
+    const status = response.status >= 400 && response.status < 600 ? response.status : 502;
+    const messageText = rawDetail
+      ? `MobileSasa error (${code || response.status}): ${rawDetail}`
+      : `Could not send the SMS verification code right now (status ${code || response.status}).`;
     throw Object.assign(new Error(messageText), { status });
   }
   return {

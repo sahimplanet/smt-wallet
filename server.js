@@ -20,6 +20,11 @@ const GENERIC_FAILURE_MSG =
 const UPLOAD_FOLDER_NAME = "SMT Wallet Uploads";
 const ALLOWED_UPLOAD_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const GOOGLE_ID_PATTERN = /^[a-zA-Z0-9_-]{5,128}$/;
+const EPHEMERAL_OTP_SECRET = crypto.randomBytes(32).toString("hex");
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const consumedOtpNonces = new Map();
+const otpAttemptCounts = new Map();
 
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
@@ -796,6 +801,206 @@ app.delete("/api/workspace/drive/files/:fileId", async (req, res) => {
   }
 });
 
+function getOtpSecret() {
+  const explicit = (process.env.OTP_SECRET || "").trim();
+  if (explicit) return explicit;
+  const smsToken = (process.env.MOBILESASA_API_TOKEN || "").trim();
+  if (smsToken) return sha256(`smt-wallet-otp-v1:${smsToken}`);
+  return EPHEMERAL_OTP_SECRET;
+}
+
+function getMobileSasaConfig() {
+  const apiToken = (process.env.MOBILESASA_API_TOKEN || "").trim();
+  const senderID = (process.env.MOBILESASA_SENDER_ID || "").trim();
+  return {
+    apiToken,
+    senderID,
+    ready: Boolean(apiToken && senderID)
+  };
+}
+
+function normalizeSmsPhone(rawPhone) {
+  if (typeof rawPhone !== "string") return "";
+  const compact = rawPhone.replace(/[\s\-()]/g, "");
+  if (/^0[17]\d{8}$/.test(compact)) return `254${compact.slice(1)}`;
+  if (/^\+254[17]\d{8}$/.test(compact)) return compact.slice(1);
+  if (/^254[17]\d{8}$/.test(compact)) return compact;
+  if (/^\+[1-9]\d{8,14}$/.test(compact)) return compact.slice(1);
+  return "";
+}
+
+function hmacHex(secret, value) {
+  return crypto.createHmac("sha256", secret).update(String(value)).digest("hex");
+}
+
+function timingSafeHexEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+  } catch {
+    return false;
+  }
+}
+
+function pruneOtpMaps() {
+  const now = Date.now();
+  if (consumedOtpNonces.size > 5000) {
+    for (const [nonce, expiresAt] of consumedOtpNonces.entries()) {
+      if (now > expiresAt) consumedOtpNonces.delete(nonce);
+    }
+  }
+  if (otpAttemptCounts.size > 5000) {
+    for (const [nonce, entry] of otpAttemptCounts.entries()) {
+      if (now > entry.expiresAt) otpAttemptCounts.delete(nonce);
+    }
+  }
+}
+
+function createOtpChallenge(phone, code) {
+  const secret = getOtpSecret();
+  const nonce = crypto.randomBytes(16).toString("hex");
+  const expiresAt = Date.now() + OTP_TTL_MS;
+  const codeHash = hmacHex(secret, `${nonce}:${phone}:${code}`);
+  const payload = Buffer.from(JSON.stringify({ n: nonce, p: phone, e: expiresAt, h: codeHash }), "utf8").toString(
+    "base64url"
+  );
+  const signature = hmacHex(secret, payload);
+  return `${payload}.${signature}`;
+}
+
+async function sendMobileSasaSms(config, { phone, message }) {
+  const response = await fetch("https://api.mobilesasa.com/v1/send/message", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.apiToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      senderID: config.senderID,
+      phone,
+      message
+    })
+  });
+  const payload = await safeJson(response);
+  if (!response.ok || payload?.status === false) {
+    const status = response.status === 422 ? 400 : response.status >= 400 && response.status < 600 ? response.status : 502;
+    const messageText =
+      response.status === 422
+        ? "Please enter a valid mobile phone number."
+        : "Could not send the SMS verification code right now. Please try again.";
+    throw Object.assign(new Error(messageText), { status });
+  }
+  return {
+    messageId: typeof payload?.messageId === "string" ? payload.messageId : ""
+  };
+}
+
+app.post("/api/sms/send-otp", async (req, res) => {
+  const smsConfig = getMobileSasaConfig();
+  if (!smsConfig.ready) {
+    return res.status(503).json({
+      error: "SMS verification is not configured yet. Add MOBILESASA_API_TOKEN and MOBILESASA_SENDER_ID in Secrets."
+    });
+  }
+
+  const phone = normalizeSmsPhone(req.body?.phone);
+  if (!phone) {
+    return res.status(400).json({ error: "Enter a valid phone number (e.g. 0712345678 or +254712345678)." });
+  }
+
+  const supaConfig = getSupabaseConfig();
+  const allowed = await withinRateLimit(supaConfig, req, "sms-send-otp", 3, 900, sha256(phone));
+  if (!allowed) {
+    return res.status(429).json({ error: "Too many SMS code requests. Please wait a few minutes and try again." });
+  }
+
+  try {
+    const code = crypto.randomInt(100000, 1000000).toString();
+    const challengeToken = createOtpChallenge(phone, code);
+    const result = await sendMobileSasaSms(smsConfig, {
+      phone,
+      message: `Your SMT Wallet verification code is ${code}. Valid for 10 minutes. Do not share this code.`
+    });
+
+    return res.json({
+      challengeToken,
+      expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+      messageId: result.messageId,
+      message: "Verification code sent by SMS."
+    });
+  } catch (err) {
+    const status = err?.status >= 400 && err?.status < 600 ? err.status : 502;
+    return res.status(status).json({
+      error: typeof err?.message === "string" ? err.message : "Could not send the SMS verification code."
+    });
+  }
+});
+
+app.post("/api/sms/verify-otp", async (req, res) => {
+  const phone = normalizeSmsPhone(req.body?.phone);
+  const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
+  const challengeToken = typeof req.body?.challengeToken === "string" ? req.body.challengeToken.trim() : "";
+
+  if (!phone || !/^\d{6}$/.test(code) || !challengeToken || !challengeToken.includes(".")) {
+    return res.status(400).json({ error: "Enter the six-digit code sent to your phone." });
+  }
+
+  const supaConfig = getSupabaseConfig();
+  const allowed = await withinRateLimit(supaConfig, req, "sms-verify-otp", 10, 900, sha256(phone));
+  if (!allowed) {
+    return res.status(429).json({ error: "Too many verification attempts. Please request a new code." });
+  }
+
+  pruneOtpMaps();
+  const dotIndex = challengeToken.indexOf(".");
+  const payloadPart = challengeToken.slice(0, dotIndex);
+  const sigPart = challengeToken.slice(dotIndex + 1);
+  if (!payloadPart || !sigPart || challengeToken.indexOf(".", dotIndex + 1) !== -1) {
+    return res.status(400).json({ error: "Invalid verification session. Request a new code." });
+  }
+
+  const secret = getOtpSecret();
+  const expectedSig = hmacHex(secret, payloadPart);
+  if (!timingSafeHexEqual(sigPart, expectedSig)) {
+    return res.status(400).json({ error: "Invalid or expired verification session. Request a new code." });
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8"));
+  } catch {
+    return res.status(400).json({ error: "Invalid verification session. Request a new code." });
+  }
+
+  const nonce = typeof payload?.n === "string" ? payload.n : "";
+  const expiresAt = Number(payload?.e || 0);
+  if (!nonce || payload?.p !== phone || typeof payload?.h !== "string") {
+    return res.status(400).json({ error: "Verification code does not match this phone number." });
+  }
+  if (Date.now() > expiresAt) {
+    return res.status(400).json({ error: "This verification code has expired. Request a new code." });
+  }
+  if (consumedOtpNonces.has(nonce)) {
+    return res.status(400).json({ error: "This verification code has already been used. Request a new code." });
+  }
+
+  const attemptsEntry = otpAttemptCounts.get(nonce) || { count: 0, expiresAt };
+  if (attemptsEntry.count >= OTP_MAX_ATTEMPTS) {
+    return res.status(429).json({ error: "Too many incorrect attempts. Request a new verification code." });
+  }
+
+  const expectedHash = hmacHex(secret, `${nonce}:${phone}:${code}`);
+  if (!timingSafeHexEqual(payload.h, expectedHash)) {
+    attemptsEntry.count += 1;
+    otpAttemptCounts.set(nonce, attemptsEntry);
+    return res.status(400).json({ error: "Incorrect verification code. Please check the SMS and try again." });
+  }
+
+  consumedOtpNonces.set(nonce, expiresAt);
+  otpAttemptCounts.delete(nonce);
+  return res.json({ verified: true, message: "Phone number verified." });
+});
+
 app.post("/api/auth/login", async (req, res) => {
   const config = requireConfig(res);
   if (!config) return;
@@ -1237,6 +1442,10 @@ app.use((req, res) => {
   res.status(404).end();
 });
 
-app.listen(port, host, () => {
-  console.log(`SMT Wallet running at http://${host}:${port}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(port, host, () => {
+    console.log(`SMT Wallet running at http://${host}:${port}`);
+  });
+}
+
+export default app;

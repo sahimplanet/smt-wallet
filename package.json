@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "build": "node --check server.js && node --check app.js && node --check google-workspace.js",
-    "lint": "node --check server.js && node --check app.js && node --check google-workspace.js"
+    "build": "node --check server.js && node --check api/index.js && node --check app.js && node --check google-workspace.js && node -e \"import('node:fs').then(fs=>{fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist',{recursive:true});for(const f of['index.html','styles.css','app.js','google-workspace.js'])fs.copyFileSync(f,'dist/'+f);})\"",
+    "lint": "node --check server.js && node --check api/index.js && node --check app.js && node --check google-workspace.js"
   },
   "dependencies": {
     "express": "^5.3.0"

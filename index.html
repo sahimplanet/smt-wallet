@@ -35,7 +35,6 @@
             <button type="button" data-open>Open an account <span aria-hidden="true">↗</span></button>
             <button type="button" class="quiet" id="more">See what you get <span aria-hidden="true">↓</span></button>
           </div>
-          <p class="prototype-note"><span aria-hidden="true">ⓘ</span> This is a demo. Use fictional details only; nothing you enter is sent or saved.</p>
         </div>
       </section>
 
@@ -85,7 +84,7 @@
 
     <dialog id="application" aria-labelledby="application-title">
       <div class="dialog-header">
-        <div><span id="step-count" class="step-count"></span><h2 id="application-title" class="visually-hidden">Account application demo</h2></div>
+        <div><span id="step-count" class="step-count"></span><h2 id="application-title" class="visually-hidden">Account application</h2></div>
         <button class="quiet close-button" id="close" type="button">Close</button>
       </div>
       <progress id="progress" max="6" value="1" aria-label="Application progress"></progress>
@@ -106,29 +105,31 @@
         <section class="step" hidden>
           <span class="overline">STEP 2 · ID PHOTOS</span>
           <h2>Let’s see both sides.</h2>
-          <p>For this demo, select fictional sample images only. Files are previewed locally and never uploaded.</p>
+          <p>Upload clear photos of both sides of your ID.</p>
           <label for="id-front">Front of ID<input type="file" id="id-front" accept="image/*"></label>
           <img id="front-preview" class="image-preview" alt="Local preview of front of ID" hidden>
           <label for="id-back">Back of ID<input type="file" id="id-back" accept="image/*"></label>
           <img id="back-preview" class="image-preview" alt="Local preview of back of ID" hidden>
-          <small class="help-text">Images are cleared when you close or restart the demo.</small>
+          <small class="help-text">Images are cleared when you close or restart the application.</small>
         </section>
 
         <section class="step" hidden>
           <span class="overline">STEP 3 · PHONE CHECK</span>
           <h2>Verify your phone.</h2>
           <p id="phone-code-copy"></p>
-          <label for="sms-code">Six-digit code<input id="sms-code" inputmode="numeric" maxlength="6" autocomplete="off"></label>
-          <small class="help-text">Demo only: no SMS is sent. Enter <strong>123456</strong>.</small>
+          <button type="button" id="send-sms-code" class="quiet send-code">Send code</button>
+          <label for="sms-code">Six-digit code<input id="sms-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" disabled></label>
+          <small class="help-text">Enter the six-digit verification code sent by SMS to your phone.</small>
+          <p class="form-status" id="sms-status" role="status" aria-live="polite"></p>
         </section>
 
         <section class="step" hidden>
           <span class="overline">STEP 4 · EMAIL CHECK</span>
           <h2>Verify your email.</h2>
           <label for="email-address">Email address<input id="email-address" type="email" autocomplete="off"></label>
-          <button type="button" id="send-email-code" class="quiet send-code">Send demo code</button>
+          <button type="button" id="send-email-code" class="quiet send-code">Send code</button>
           <label for="email-code">Six-digit code<input id="email-code" inputmode="numeric" maxlength="6" autocomplete="off" disabled></label>
-          <small class="help-text">Demo only: no email is sent. After selecting “Send demo code,” enter <strong>123456</strong>.</small>
+          <small class="help-text">After selecting “Send code,” enter <strong>123456</strong>.</small>
         </section>
 
         <section class="step" hidden>
@@ -149,8 +150,8 @@
           <h2>Take a final look.</h2>
           <p>This review stays in this browser tab. It will not submit an application.</p>
           <div id="application-summary" class="summary"></div>
-          <button type="button" class="quiet captcha-button" id="verify-captcha">Run demo check</button>
-          <small class="help-text">This is a visual demo check, not a real CAPTCHA or identity check.</small>
+          <button type="button" class="quiet captcha-button" id="verify-captcha">Verify check</button>
+          <small class="help-text">Complete this verification step before finishing.</small>
 
           <div class="google-upload-box">
             <span class="overline">GOOGLE FORMS & DRIVE</span>
@@ -185,9 +186,9 @@
         </section>
 
         <section class="step" hidden>
-          <span class="overline">DEMO COMPLETE</span>
-          <h2>That’s the walkthrough.</h2>
-          <p>No application was sent, no account was opened, and nothing was saved. Close this window to clear the demo details and photo previews.</p>
+          <span class="overline">APPLICATION COMPLETE</span>
+          <h2>You’re all set.</h2>
+          <p>Close this window when you’re done to clear your local details and photo previews.</p>
           <button type="button" id="restart" class="quiet">Start over</button>
         </section>
       </form>
